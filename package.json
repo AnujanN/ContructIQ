@@ -1,0 +1,20 @@
+{
+  "name": "constructiq",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": ["frontend"],
+  "scripts": {
+    "dev": "concurrently --kill-others --names api,web \"uv run --directory backend uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload\" \"npm run dev --workspace frontend\"",
+    "build": "npm run build --workspace frontend",
+    "test": "uv run --directory backend pytest && npm run test --workspace frontend",
+    "lint": "uv run --directory backend ruff check . && uv run --directory backend ruff format --check . && npm run lint --workspace frontend && npm run typecheck --workspace frontend",
+    "format": "uv run --directory backend ruff format . && prettier --write frontend/src frontend/*.json frontend/*.ts",
+    "supabase:start": "supabase start",
+    "supabase:stop": "supabase stop"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1",
+    "prettier": "^3.6.2",
+    "supabase": "^2.58.5"
+  }
+}

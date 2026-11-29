@@ -1,0 +1,7 @@
+Item,Description,Quantity,Unit,Unit Rate,Amount
+DEMO-01,DEMO ONLY - Concrete in strip foundations,12.5,m3,32000,400000
+DEMO-02,DEMO ONLY - Blockwork to ground floor walls,85,m2,4500,382500
+DEMO-03,DEMO ONLY - Cement plaster to internal walls,170,sqm,1800,300000
+DEMO-04,DEMO ONLY - Reinforcement bars,650,kg,320,208000
+DEMO-05,DEMO ONLY - Excavation for foundations,28,m3,,
+DEMO-06,DEMO ONLY - Formwork to columns,24,m2,2500,60000

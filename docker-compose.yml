@@ -1,0 +1,27 @@
+name: constructiq
+services:
+  api:
+    build: ./backend
+    environment:
+      APP_ENV: local
+      LOCAL_WORKBENCH_ENABLED: "true"
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    environment:
+      API_PROXY_TARGET: http://api:8000
+    ports:
+      - "127.0.0.1:5173:5173"
+    depends_on:
+      api:
+        condition: service_healthy
+# Supabase is managed separately by its local CLI, not replaced by plain PostgreSQL.
+# Redis/worker will be added with persistent ingestion and analysis jobs.
