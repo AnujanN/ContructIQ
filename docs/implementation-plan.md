@@ -1,6 +1,6 @@
 # ConstructIQ implementation plan
 
-Updated: 2026-11-29. Local development and Git first; cloud deployment deferred by user.
+Updated 2026-12-07. Current focus is local development and Git.
 Budget: zero. User availability: two hours daily, seven-day target. Milestones below are
 implementation priorities, not a claim that all original acceptance criteria fit 14 hours.
 
@@ -14,11 +14,14 @@ implementation priorities, not a claim that all original acceptance criteria fit
 - Synthetic sample clearly labelled throughout the interface and exported metadata.
 - Local Git, dependency locks, automated tests, CI definition and Compose definition.
 - Optional frontend Supabase OAuth integration; actual authentication remains unverified.
+- The first Alembic revision defines the private project and BOQ tables. Each BOQ line
+  belongs to a specific upload. The local database integration test exercises revised files,
+  parent constraints, duplicate source rows and schema permissions inside a rollback.
 
 ## Next milestones
 
-1. **Identity and durable projects:** start local Supabase, configure Google OAuth, implement
-   server JWT verification, Alembic migrations, organization/project roles and isolated file
+1. **Identity and durable projects:** configure Google OAuth and implement
+   server JWT verification, organization/project permissions and isolated file
    authorization. Test at least two organizations and reject cross-tenant reads/writes.
 2. **Reference pipeline:** verify official sources/terms; ingest a small checked subset with
    page/edition/type provenance. Persist ingestion runs/rejected rows and idempotent results.
@@ -39,11 +42,11 @@ extra regions remain outside the critical path.
 
 ## External dependencies / blockers
 
-- Docker Desktop Linux engine is now running and both application images build. Supabase
-  local configuration is initialized; its services and database integration are not yet verified.
+- Local Supabase PostgreSQL runs the initial migration. Integration tests verify upload
+  identity and constraints. Google sign-in and authenticated application writes remain pending.
 - Google Cloud OAuth client does not exist yet. No secrets should be posted in chat or Git.
 - Official PDFs have not been acquired or verified; prior retrieval attempts timed out.
 - No QS reviewer or real BOQ/quote samples exist. Demo inputs are synthetic; any developer
   labels must disclose lack of independent domain review.
-- No GitHub remote exists. CI can be authored/tested locally but not claimed as run on GitHub.
+- A GitHub remote is configured. Current work and verification run locally.
 - Cloud deployment is explicitly deferred, not blocked on a budget approval this session.

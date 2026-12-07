@@ -9,7 +9,8 @@
     "test": "uv run --directory backend pytest && npm run test --workspace frontend",
     "lint": "uv run --directory backend ruff check . && uv run --directory backend ruff format --check . && npm run lint --workspace frontend && npm run typecheck --workspace frontend",
     "format": "uv run --directory backend ruff format . && prettier --write frontend/src frontend/*.json frontend/*.ts",
-    "supabase:start": "supabase start",
+    "supabase:start": "supabase start --network-id constructiq-loopback",
+    "db:start": "supabase db start --network-id constructiq-loopback",
     "supabase:stop": "supabase stop"
   },
   "devDependencies": {

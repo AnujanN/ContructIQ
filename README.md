@@ -40,17 +40,37 @@ Stop containers with `docker compose stop`. Use either Docker or `npm run dev`, 
 at once, because they use the same ports. The Docker frontend uses a built-in development
 server and must be rebuilt after source changes; `npm run dev` offers host-file hot reload.
 
-### Supabase local setup (next milestone)
+### Local database schema
 
 The CLI is locked as a project dependency. Local configuration is already included; start:
 
 ```powershell
-npm run supabase:start
+# Once per machine (already created on this development machine)
+docker network create -o "com.docker.network.bridge.host_binding_ipv4=127.0.0.1" constructiq-loopback
+npm run db:start
 ```
 
-Supabase local requires Docker and an initial image download. No hosted project is needed.
-Database tables and Alembic migrations are not implemented yet; do not treat startup of
-the Supabase service alone as completed database integration. See `docs/google-sso-setup.md`.
+This starts local PostgreSQL. For work requiring Auth and Storage, stop the database
+with `npm run supabase:stop`, then start the full stack with `npm run supabase:start`.
+
+Check `docker port supabase_db_constructiq` after startup. On the tested Windows Docker
+Desktop installation it reported `0.0.0.0:54322` and `[::]:54322` even with the
+loopback network option. Use a trusted network during development and stop the services
+with `npm run supabase:stop` after use. The local database volume persists across stops.
+Apply and inspect the schema from the repository root:
+
+```powershell
+uv run --directory backend alembic upgrade head
+uv run --directory backend alembic current
+$env:TEST_LOCAL_SUPABASE = "1"
+uv run --directory backend pytest tests/test_database.py
+```
+
+The migration creates organizations, memberships, projects, BOQ uploads and lines in
+the private `constructiq` schema. Each revision has its own upload ID. The combination
+of upload ID, sheet and row number identifies a source line. The integration test uses
+a rollback so its fixtures disappear after it runs. The workbench still uses its
+in-memory preview pending authenticated project APIs. See `docs/google-sso-setup.md`.
 
 ## Implemented
 
@@ -90,8 +110,8 @@ npm run build
 ```
 
 Use `npm run format` to format Python and frontend source. CI runs backend tests/format/lint,
-frontend tests/type checks/lint/build, and container builds. It has not run on GitHub until
-this local repository is pushed to a configured remote. No remote is set by this project.
+frontend tests/type checks/lint/build, and container builds. The live database test runs
+separately against the local migrated instance using the command above.
 
 ## Project documentation
 
