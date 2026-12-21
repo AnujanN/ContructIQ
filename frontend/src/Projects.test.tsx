@@ -13,7 +13,11 @@ function mount() {
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <Projects userId="first" token="session" />
+      <Projects
+        userId="first"
+        token="session"
+        workbench={{ draft: null, open: vi.fn(), goToWorkbench: vi.fn() }}
+      />
     </QueryClientProvider>,
   );
 }
@@ -46,7 +50,7 @@ test('create an organization, save a project, and reopen it from a new view', as
             ? [project]
             : []
         : project;
-    return { ok: true, json: async () => data };
+    return { ok: true, json: async () => (url.endsWith('/boq-uploads') ? [] : data) };
   });
   vi.stubGlobal('fetch', fetchMock);
   const view = mount();

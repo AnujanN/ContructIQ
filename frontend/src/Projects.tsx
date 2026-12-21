@@ -2,10 +2,11 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Building2, FolderOpen, ChevronRight } from 'lucide-react';
 import { request } from './api';
+import Revisions, { type Workbench } from './Revisions';
 
 type Organization = { id: string; name: string; role: 'owner' | 'admin' | 'qs_editor' | 'viewer' };
 type Project = { id: string; name: string; organization_id: string; created_at: string };
-type Account = { userId: string; token: string };
+type Account = { userId: string; token: string; workbench: Workbench };
 
 function projectRequest<T>(token: string, path: string, name?: string) {
   return request<T>('/api/v1/' + path, {
@@ -50,7 +51,7 @@ function CreateForm({
   );
 }
 
-export default function Projects({ userId, token }: Account) {
+export default function Projects({ userId, token, workbench }: Account) {
   const client = useQueryClient();
   const [selection, setSelection] = useState('');
   const queryKey = ['organizations', userId];
@@ -105,7 +106,13 @@ export default function Projects({ userId, token }: Account) {
             />
           </section>
           {current ? (
-            <ProjectList key={current.id} org={current} userId={userId} token={token} />
+            <ProjectList
+              key={current.id}
+              org={current}
+              userId={userId}
+              token={token}
+              workbench={workbench}
+            />
           ) : (
             <section className="card setup-card">
               <FolderOpen size={26} />
@@ -119,7 +126,7 @@ export default function Projects({ userId, token }: Account) {
   );
 }
 
-function ProjectList({ org, userId, token }: Account & { org: Organization }) {
+function ProjectList({ org, userId, token, workbench }: Account & { org: Organization }) {
   const client = useQueryClient();
   const [id, setId] = useState('');
   const queryKey = ['projects', userId, org.id];
@@ -149,7 +156,14 @@ function ProjectList({ org, userId, token }: Account & { org: Organization }) {
             <>
               <h3>{detail.data.name}</h3>
               <p>Created {new Date(detail.data.created_at).toLocaleString()}</p>
-              <p>Project details are saved. BOQ files and previews are still temporary.</p>
+              <Revisions
+                key={detail.data.id}
+                project={detail.data}
+                userId={userId}
+                token={token}
+                canSave={org.role !== 'viewer'}
+                workbench={workbench}
+              />
             </>
           ) : (
             <p role="status">Opening project…</p>

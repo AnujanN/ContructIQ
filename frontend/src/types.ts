@@ -49,3 +49,18 @@ export interface Preview {
   complete_pricing: boolean;
   persisted: boolean;
 }
+
+export interface Draft {
+  file: File;
+  headerRow: number;
+  preview: Preview;
+  synthetic: boolean;
+}
+
+export interface SavedPreview extends Preview {
+  id: string;
+  project_id: string;
+  revision: number;
+  header_row: number;
+  data_kind: 'synthetic_demo' | 'user_supplied_unverified';
+}

@@ -53,7 +53,26 @@ npm run dev
 Open **Workspace setup** at http://127.0.0.1:5173 and choose **Register a new account**.
 Use a test address and a unique password. The local Auth service auto-confirms email,
 so it does not prove ownership of a real address. No mail is sent. Create an organization
-and project, reload, and choose **Projects** to reopen it. BOQ previews remain temporary.
+and project, reload, and choose **Projects** to reopen it.
+
+### Save a BOQ revision
+
+1. In **BOQ workbench**, select a CSV or XLSX file, or choose **Try the sample BOQ**.
+2. Confirm the sheet, header row and column mapping. Select **Confirm columns & validate**.
+3. Fix any errors in the source and validate again. Warnings can be saved. Missing rates
+   leave the affected lines out of the calculated subtotal.
+4. Select **Choose project to save**, open the target project and choose
+   **Save BOQ to this project**. All parsed columns, including unmapped values, are
+   visible to members of that organization. Viewers have read-only access.
+5. Reopen the project and select a revision in **BOQ history** to review or export it.
+
+The API revalidates the source before writing. The upload record and batches of up to
+100 lines share one transaction. If a batch fails, the complete revision rolls back.
+Retries with identical project, file content, sheet, header row, mapping, data kind
+and parser and formula versions reuse the existing revision. Changes create a new
+revision and preserve the previous results.
+
+### Local project services
 
 The startup command generates ignored local settings, starts loopback-only services,
 applies migrations, and configures the restricted database login. The database volume
@@ -122,8 +141,9 @@ not configure the restricted project login or the API issuer.
 
 ## Deliberate boundaries
 
-The BOQ workbench does **not save uploads**. Preview state disappears on
-refresh. The API processes a file for each request. Framework-managed temporary multipart
+Unsaved previews disappear on refresh. A saved revision retains parsed data, source
+row numbers, file fingerprint, validation warnings and calculated values. Original file
+bytes are discarded after processing. Framework-managed temporary multipart
 files are closed afterward. Do not expose the local API publicly. Its routes are disabled
 when `APP_ENV=demo` or `production` or `LOCAL_WORKBENCH_ENABLED=false`.
 
@@ -134,7 +154,7 @@ yourself if that is the intended input. Money uses LKR; tax and delivery are not
 Amounts are rounded per line to two places using ROUND_HALF_UP. Rows with errors or
 missing rates are excluded from calculated totals; warnings remain visible.
 
-Official reference ingestion, BOQ revision saving, authenticated
+Official reference ingestion, authenticated
 private storage, matching, quotation comparison and LangGraph analysis remain pending.
 The UI explicitly distinguishes these from implemented features. Cloud deployment is deferred.
 

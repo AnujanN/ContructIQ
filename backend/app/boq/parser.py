@@ -8,6 +8,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
 from pathlib import Path
 
 from openpyxl import load_workbook
+from pydantic import ValidationError
 
 from app.boq.schemas import BoqLine, ColumnMapping, Inspection, Issue, Preview
 
@@ -20,6 +21,13 @@ MAX_EXPANDED_BYTES = 20 * 1024 * 1024
 
 class BoqError(ValueError):
     pass
+
+
+def parse_mapping(mapping: str) -> ColumnMapping:
+    try:
+        return ColumnMapping.model_validate_json(mapping)
+    except ValidationError as exc:
+        raise BoqError("Map description, quantity and unit to different columns.") from exc
 
 
 @dataclass

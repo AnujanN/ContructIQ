@@ -8,14 +8,14 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Upload
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.responses import Response
 
 from app.body_limit import BodyLimitMiddleware
-from app.boq.parser import MAX_BYTES, BoqError, make_preview, read_table
-from app.boq.schemas import ColumnMapping, Inspection, Preview
+from app.boq.parser import MAX_BYTES, BoqError, make_preview, parse_mapping, read_table
+from app.boq.revisions import router as revisions
+from app.boq.schemas import Inspection, Preview
 from app.config import get_settings
 from app.projects import router
 
@@ -24,6 +24,7 @@ logging.basicConfig(level=logging.INFO, format="%(message)s")
 settings = get_settings()
 app = FastAPI(title="ConstructIQ local workbench", version="0.1.0")
 app.include_router(router)
+app.include_router(revisions)
 app.add_middleware(BodyLimitMiddleware, max_bytes=MAX_BYTES + 65536)
 app.add_middleware(
     CORSMiddleware,
@@ -97,7 +98,7 @@ async def boq_error(request: Request, exc: BoqError):
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, exc: RequestValidationError):
-    if not request.url.path.startswith("/api/v1/local/"):
+    if not request.url.path.startswith("/api/v1/local/") and "/boq-uploads" not in request.url.path:
         return error_response(
             request, 422, "INVALID_REQUEST", "Check the ID and name (1–120 characters)."
         )
@@ -166,10 +167,7 @@ async def preview_boq(
     sheet: Annotated[str | None, Form()] = None,
     header_row: Annotated[int, Form(ge=1, le=20)] = 1,
 ):
-    try:
-        columns = ColumnMapping.model_validate_json(mapping)
-    except ValidationError as exc:
-        raise BoqError("Map description, quantity and unit to different columns.") from exc
+    columns = parse_mapping(mapping)
     data = await file_data(file)
     table = await run_in_threadpool(read_table, data, file.filename or "upload", sheet, header_row)
     return await run_in_threadpool(make_preview, table, columns)

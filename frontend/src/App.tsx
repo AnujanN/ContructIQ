@@ -26,7 +26,7 @@ import type { Session } from '@supabase/auth-js';
 import { auth, localEmail } from './supabase';
 import Projects from './Projects';
 import LocalLogin from './LocalLogin';
-import type { BoqLine, Inspection, Mapping, Preview } from './types';
+import type { BoqLine, Inspection, Mapping, Preview, SavedPreview } from './types';
 
 type Page = 'workbench' | 'projects' | 'sources' | 'setup';
 const fields: { key: keyof Mapping; label: string; required: boolean }[] = [
@@ -44,7 +44,10 @@ export default function App() {
   const [synthetic, setSynthetic] = useState(false);
   const [inspection, setInspection] = useState<Inspection | null>(null);
   const [mapping, setMapping] = useState<Mapping>(blankMapping);
-  const [preview, setPreview] = useState<Preview | null>(null);
+  const [draft, setPreview] = useState<Preview | null>(null);
+  const [saved, setSaved] = useState<{ preview: SavedPreview; projectName: string } | null>(null);
+  const preview = saved?.preview ?? draft;
+  const account = useRef<string | undefined>(undefined);
   const [sheet, setSheet] = useState('');
   const [headerRow, setHeaderRow] = useState(1);
   const [query, setQuery] = useState('');
@@ -71,6 +74,18 @@ export default function App() {
   useEffect(() => {
     if (!auth) return;
     const { data } = auth.onAuthStateChange((event, session) => {
+      if (account.current && account.current !== session?.user.id) {
+        setSaved(null);
+        setSelected(null);
+        setFile(null);
+        setInspection(null);
+        setPreview(null);
+        setSynthetic(false);
+        setQuery('');
+        setReviewOnly(false);
+        if (input.current) input.current.value = '';
+      }
+      account.current = session?.user.id;
       setSession(session);
       if (event === 'SIGNED_IN' && session) {
         setPage((current) => (current === 'setup' ? 'projects' : current));
@@ -176,14 +191,23 @@ export default function App() {
     demo.reset();
     if (input.current) input.current.value = '';
   };
+  const showWorkbench = (revision: typeof saved = null) => {
+    setSaved(revision);
+    setPage('workbench');
+    setSelected(null);
+    setQuery('');
+    setReviewOnly(false);
+    setMessage('');
+  };
   const exportReport = () => {
     if (!preview) return;
     const data = {
       ...preview,
-      data_kind: synthetic ? 'synthetic_demo' : 'user_supplied_unverified',
+      data_kind:
+        saved?.preview.data_kind ?? (synthetic ? 'synthetic_demo' : 'user_supplied_unverified'),
       exported_at: new Date().toISOString(),
       limitations: [
-        'Local preview; not saved to a project.',
+        ...(saved ? [] : ['Exported from the local workbench preview.']),
         'No official-rate matching or AI analysis performed.',
         'Subtotal covers calculable lines only. Review all warnings. Rates are user supplied, not verified market prices.',
       ],
@@ -317,21 +341,59 @@ export default function App() {
             <>
               <section className="page-heading">
                 <div>
-                  <p className="eyebrow">BUILD WITH CLARITY</p>
-                  <h1>Your quantities. A clearer picture.</h1>
-                  <p>Inspect your BOQ, check the numbers, and prepare for a better estimate.</p>
+                  <p className="eyebrow">{saved ? 'SAVED BOQ' : 'BUILD WITH CLARITY'}</p>
+                  <h1>
+                    {saved
+                      ? saved.projectName + ' · Revision ' + saved.preview.revision
+                      : 'Your quantities. A clearer picture.'}
+                  </h1>
+                  <p>
+                    {saved
+                      ? saved.preview.filename +
+                        ' · ' +
+                        saved.preview.sheet +
+                        ' · Header row ' +
+                        saved.preview.header_row
+                      : 'Inspect your BOQ, check the numbers, and prepare for a better estimate.'}
+                  </p>
                 </div>
                 <button className="button secondary" disabled={!preview} onClick={exportReport}>
                   <ArrowDownToLine size={17} />
                   Export review
                 </button>
               </section>
-              <div className="notice">
+              <div className="notice revision-notice">
                 <LockKeyhole size={17} />
-                <span>
-                  <strong>A private, local starting point.</strong> Files are processed by your
-                  local API and aren’t saved. Refreshing clears this workbench.
-                </span>
+                {saved ? (
+                  <>
+                    <span>
+                      {saved.preview.data_kind === 'synthetic_demo' && (
+                        <strong>Synthetic sample · </strong>
+                      )}
+                      Read-only revision. Original values and warnings are preserved.
+                    </span>
+                    <button className="button secondary" onClick={() => showWorkbench()}>
+                      {draft ? 'Return to draft' : 'Prepare another BOQ'}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <span>
+                      {draft?.error_rows
+                        ? 'Fix source errors and validate again before saving.'
+                        : 'Previews clear on refresh. Saving a revision stores all parsed columns in the selected project.'}
+                    </span>
+                    {draft && !draft.error_rows && (
+                      <button
+                        className="button primary"
+                        disabled={busy}
+                        onClick={() => setPage(session ? 'projects' : 'setup')}
+                      >
+                        {session ? 'Choose project to save' : 'Sign in to save'}
+                      </button>
+                    )}
+                  </>
+                )}
               </div>
               <section className="stats-grid" aria-label="BOQ summary">
                 <Stat
@@ -365,206 +427,209 @@ export default function App() {
                   icon={<ListChecks size={19} />}
                 />
               </section>
-              <div className="workbench-grid">
-                <section className="card upload-card">
-                  <div className="section-heading">
-                    <span className="step">1</span>
-                    <div>
-                      <h2>Bring in your BOQ</h2>
-                      <p>Excel or CSV. Your original data stays intact.</p>
+              {!saved && (
+                <div className="workbench-grid">
+                  <section className="card upload-card">
+                    <div className="section-heading">
+                      <span className="step">1</span>
+                      <div>
+                        <h2>Bring in your BOQ</h2>
+                        <p>Excel or CSV. Your original data stays intact.</p>
+                      </div>
                     </div>
-                  </div>
-                  <input
-                    ref={input}
-                    type="file"
-                    accept=".csv,.xlsx"
-                    id="boq-file"
-                    className="sr-only"
-                    disabled={busy}
-                    onChange={(event) => {
-                      const next = event.target.files?.[0];
-                      if (next) {
-                        validate.reset();
-                        demo.reset();
-                        inspect.mutate({ next });
-                      }
-                    }}
-                  />
-                  <button
-                    className="upload-zone"
-                    disabled={busy}
-                    onClick={() => input.current?.click()}
-                  >
-                    <span className="upload-icon">
-                      {busy ? <LoaderCircle className="spin" size={25} /> : <Upload size={25} />}
-                    </span>
-                    <strong>
-                      {busy ? 'Reading your BOQ…' : file ? file.name : 'Choose a BOQ file'}
-                    </strong>
-                    <span>
-                      {file
-                        ? 'Choose another file to replace this preview'
-                        : 'Select an .xlsx or .csv file from your computer'}
-                    </span>
-                    <small>Up to 2 MiB · 500 rows · LKR values</small>
-                  </button>
-                  <div className="sample-row">
-                    <span>Starting from scratch?</span>
-                    <button
-                      className="text-button"
+                    <input
+                      ref={input}
+                      type="file"
+                      accept=".csv,.xlsx"
+                      id="boq-file"
+                      className="sr-only"
                       disabled={busy}
-                      onClick={() => {
-                        validate.reset();
-                        demo.mutate();
+                      onChange={(event) => {
+                        const next = event.target.files?.[0];
+                        if (next) {
+                          validate.reset();
+                          demo.reset();
+                          inspect.mutate({ next });
+                        }
                       }}
+                    />
+                    <button
+                      className="upload-zone"
+                      disabled={busy}
+                      onClick={() => input.current?.click()}
                     >
-                      Try the sample BOQ
+                      <span className="upload-icon">
+                        {busy ? <LoaderCircle className="spin" size={25} /> : <Upload size={25} />}
+                      </span>
+                      <strong>
+                        {busy ? 'Reading your BOQ…' : file ? file.name : 'Choose a BOQ file'}
+                      </strong>
+                      <span>
+                        {file
+                          ? 'Choose another file to replace this preview'
+                          : 'Select an .xlsx or .csv file from your computer'}
+                      </span>
+                      <small>Up to 2 MiB · 500 rows · LKR values</small>
                     </button>
-                  </div>
-                  {synthetic && (
-                    <div className="demo-label">
-                      SYNTHETIC DEMO · All quantities and rates are invented for testing.
+                    <div className="sample-row">
+                      <span>Starting from scratch?</span>
+                      <button
+                        className="text-button"
+                        disabled={busy}
+                        onClick={() => {
+                          validate.reset();
+                          demo.mutate();
+                        }}
+                      >
+                        Try the sample BOQ
+                      </button>
                     </div>
-                  )}
-                  {file && (
-                    <div className="file-options">
-                      <label>
-                        Header row
-                        <input
-                          type="number"
-                          min="1"
-                          max="20"
-                          value={headerRow}
-                          disabled={busy}
-                          onChange={(e) => {
-                            setHeaderRow(Number(e.target.value));
-                            setPreview(null);
-                            setSelected(null);
-                          }}
-                        />
-                      </label>
-                      {inspection && inspection.sheets.length > 1 && (
+                    {synthetic && (
+                      <div className="demo-label">
+                        SYNTHETIC DEMO · All quantities and rates are invented for testing.
+                      </div>
+                    )}
+                    {file && (
+                      <div className="file-options">
                         <label>
-                          Worksheet
-                          <select
-                            value={sheet}
+                          Header row
+                          <input
+                            type="number"
+                            min="1"
+                            max="20"
+                            value={headerRow}
                             disabled={busy}
                             onChange={(e) => {
-                              setSheet(e.target.value);
+                              setHeaderRow(Number(e.target.value));
                               setPreview(null);
                               setSelected(null);
                             }}
-                          >
-                            {inspection.sheets.map((name) => (
-                              <option key={name}>{name}</option>
-                            ))}
-                          </select>
+                          />
                         </label>
-                      )}
-                      <button
-                        className="button secondary compact"
-                        disabled={busy || headerRow < 1 || headerRow > 20}
-                        onClick={() => {
-                          validate.reset();
-                          inspect.mutate({
-                            next: file,
-                            demo: synthetic,
-                            nextSheet: sheet,
-                            nextHeader: headerRow,
-                          });
-                        }}
-                      >
-                        Re-read file
-                      </button>
-                      <button className="text-button muted" disabled={busy} onClick={clear}>
-                        Clear
-                      </button>
-                    </div>
-                  )}
-                  {error && (
-                    <div className="notice warning" role="alert">
-                      {error.message}
-                    </div>
-                  )}
-                </section>
-                <section className="card mapping-card">
-                  <div className="section-heading">
-                    <span className="step">2</span>
-                    <div>
-                      <h2>Check your columns</h2>
-                      <p>Confirm how your spreadsheet should be read.</p>
-                    </div>
-                  </div>
-                  {inspection ? (
-                    <>
-                      <div className="mapping-list">
-                        {fields.map((field) => (
-                          <label className="mapping-row" key={field.key}>
-                            <span>
-                              {field.label}
-                              {field.required && <span className="required"> *</span>}
-                            </span>
-                            <span className="select-wrap">
-                              <select
-                                disabled={busy}
-                                value={mapping[field.key] || ''}
-                                onChange={(event) => {
-                                  setMapping({
-                                    ...mapping,
-                                    [field.key]: event.target.value || (field.required ? '' : null),
-                                  });
-                                  setPreview(null);
-                                  setSelected(null);
-                                  validate.reset();
-                                }}
-                              >
-                                <option value="">
-                                  {field.required ? 'Select column' : 'Not provided'}
-                                </option>
-                                {inspection.headers.map((header) => (
-                                  <option key={header}>{header}</option>
-                                ))}
-                              </select>
-                              <ChevronDown size={14} />
-                            </span>
+                        {inspection && inspection.sheets.length > 1 && (
+                          <label>
+                            Worksheet
+                            <select
+                              value={sheet}
+                              disabled={busy}
+                              onChange={(e) => {
+                                setSheet(e.target.value);
+                                setPreview(null);
+                                setSelected(null);
+                              }}
+                            >
+                              {inspection.sheets.map((name) => (
+                                <option key={name}>{name}</option>
+                              ))}
+                            </select>
                           </label>
-                        ))}
-                      </div>
-                      <button
-                        className="button primary full"
-                        disabled={
-                          !mappingValid ||
-                          busy ||
-                          headerRow !== inspection.header_row ||
-                          sheet !== inspection.sheet
-                        }
-                        onClick={() => validate.mutate()}
-                      >
-                        {validate.isPending ? (
-                          <LoaderCircle className="spin" size={17} />
-                        ) : (
-                          <CheckCheck size={17} />
                         )}
-                        Confirm columns & validate
-                      </button>
-                      <p className="fine-print">
-                        Exact header matches are suggested. Check them before continuing.
-                      </p>
-                    </>
-                  ) : (
-                    <div className="mapping-empty">
-                      <ListChecks size={34} />
-                      <strong>A good estimate starts with good data.</strong>
-                      <p>Your columns will appear here after you choose a file.</p>
-                      <div className="mapping-placeholder">
-                        <span>Description</span>
-                        <span>Quantity</span>
-                        <span>Unit</span>
+                        <button
+                          className="button secondary compact"
+                          disabled={busy || headerRow < 1 || headerRow > 20}
+                          onClick={() => {
+                            validate.reset();
+                            inspect.mutate({
+                              next: file,
+                              demo: synthetic,
+                              nextSheet: sheet,
+                              nextHeader: headerRow,
+                            });
+                          }}
+                        >
+                          Re-read file
+                        </button>
+                        <button className="text-button muted" disabled={busy} onClick={clear}>
+                          Clear
+                        </button>
+                      </div>
+                    )}
+                    {error && (
+                      <div className="notice warning" role="alert">
+                        {error.message}
+                      </div>
+                    )}
+                  </section>
+                  <section className="card mapping-card">
+                    <div className="section-heading">
+                      <span className="step">2</span>
+                      <div>
+                        <h2>Check your columns</h2>
+                        <p>Confirm how your spreadsheet should be read.</p>
                       </div>
                     </div>
-                  )}
-                </section>
-              </div>
+                    {inspection ? (
+                      <>
+                        <div className="mapping-list">
+                          {fields.map((field) => (
+                            <label className="mapping-row" key={field.key}>
+                              <span>
+                                {field.label}
+                                {field.required && <span className="required"> *</span>}
+                              </span>
+                              <span className="select-wrap">
+                                <select
+                                  disabled={busy}
+                                  value={mapping[field.key] || ''}
+                                  onChange={(event) => {
+                                    setMapping({
+                                      ...mapping,
+                                      [field.key]:
+                                        event.target.value || (field.required ? '' : null),
+                                    });
+                                    setPreview(null);
+                                    setSelected(null);
+                                    validate.reset();
+                                  }}
+                                >
+                                  <option value="">
+                                    {field.required ? 'Select column' : 'Not provided'}
+                                  </option>
+                                  {inspection.headers.map((header) => (
+                                    <option key={header}>{header}</option>
+                                  ))}
+                                </select>
+                                <ChevronDown size={14} />
+                              </span>
+                            </label>
+                          ))}
+                        </div>
+                        <button
+                          className="button primary full"
+                          disabled={
+                            !mappingValid ||
+                            busy ||
+                            headerRow !== inspection.header_row ||
+                            sheet !== inspection.sheet
+                          }
+                          onClick={() => validate.mutate()}
+                        >
+                          {validate.isPending ? (
+                            <LoaderCircle className="spin" size={17} />
+                          ) : (
+                            <CheckCheck size={17} />
+                          )}
+                          Confirm columns & validate
+                        </button>
+                        <p className="fine-print">
+                          Exact header matches are suggested. Check them before continuing.
+                        </p>
+                      </>
+                    ) : (
+                      <div className="mapping-empty">
+                        <ListChecks size={34} />
+                        <strong>A good estimate starts with good data.</strong>
+                        <p>Your columns will appear here after you choose a file.</p>
+                        <div className="mapping-placeholder">
+                          <span>Description</span>
+                          <span>Quantity</span>
+                          <span>Unit</span>
+                        </div>
+                      </div>
+                    )}
+                  </section>
+                </div>
+              )}
               {inspection && !preview && (
                 <section className="card raw-preview">
                   <div className="section-heading">
@@ -774,6 +839,14 @@ export default function App() {
                 key={session.user.id}
                 userId={session.user.id}
                 token={session.access_token}
+                workbench={{
+                  draft:
+                    !busy && draft && file && inspection
+                      ? { preview: draft, file, headerRow: inspection.header_row, synthetic }
+                      : null,
+                  open: (preview, projectName) => showWorkbench({ preview, projectName }),
+                  goToWorkbench: () => showWorkbench(),
+                }}
               />
             ) : (
               <section className="card setup-card">
@@ -826,7 +899,7 @@ export default function App() {
                     </button>
                   )}
                   <p className="fine-print">
-                    Organizations and projects are saved. BOQ previews clear on refresh.
+                    Open a project to save a validated BOQ or review earlier revisions.
                   </p>
                 </section>
                 <section className="card setup-card">

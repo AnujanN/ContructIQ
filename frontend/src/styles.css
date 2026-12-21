@@ -935,6 +935,32 @@ td {
   font-weight: 400;
   color: #56675f;
 }
+.revision-notice {
+  flex-wrap: wrap;
+}
+.revision-notice span {
+  flex: 1 1 240px;
+}
+.revision-draft {
+  background: #eff7f2;
+  border-radius: 12px;
+  padding: 16px;
+}
+.revisions {
+  margin: 18px 0;
+  font-size: 0.9rem;
+}
+.revisions h3 {
+  margin: 20px 0 8px;
+  font-weight: 650;
+}
+.revisions p {
+  margin: 8px 0;
+}
+.revision-notice,
+.page-heading > div {
+  overflow-wrap: anywhere;
+}
 .setup-card > svg {
   color: #779e83;
 }
