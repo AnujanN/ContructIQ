@@ -22,10 +22,13 @@ import {
   X,
 } from 'lucide-react';
 import { money, request } from './api';
-import { supabase } from './supabase';
+import type { Session } from '@supabase/auth-js';
+import { auth, localEmail } from './supabase';
+import Projects from './Projects';
+import LocalLogin from './LocalLogin';
 import type { BoqLine, Inspection, Mapping, Preview } from './types';
 
-type Page = 'workbench' | 'sources' | 'setup';
+type Page = 'workbench' | 'projects' | 'sources' | 'setup';
 const fields: { key: keyof Mapping; label: string; required: boolean }[] = [
   { key: 'description', label: 'Description', required: true },
   { key: 'quantity', label: 'Quantity', required: true },
@@ -48,7 +51,8 @@ export default function App() {
   const [reviewOnly, setReviewOnly] = useState(false);
   const [selected, setSelected] = useState<BoqLine | null>(null);
   const [message, setMessage] = useState('');
-  const [email, setEmail] = useState<string | null>(null);
+  const [session, setSession] = useState<Session | null>(null);
+  const email = session?.user.email;
   const input = useRef<HTMLInputElement>(null);
   const lastFocused = useRef<HTMLElement | null>(null);
   const openLine = (line: BoqLine) => {
@@ -65,15 +69,15 @@ export default function App() {
   });
 
   useEffect(() => {
-    if (!supabase) return;
-    supabase.auth.getSession().then(({ data, error }) => {
-      if (error) setMessage('Sign-in could not be completed. Check Supabase configuration.');
-      else setEmail(data.session?.user.email || null);
-    });
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-      setEmail(session?.user.email || null);
+    if (!auth) return;
+    const { data } = auth.onAuthStateChange((event, session) => {
+      setSession(session);
+      if (event === 'SIGNED_IN' && session) {
+        setPage((current) => (current === 'setup' ? 'projects' : current));
+      }
       if (session && window.location.pathname === '/auth/callback') {
         window.history.replaceState({}, '', '/');
+        setPage('projects');
       }
     });
     return () => data.subscription.unsubscribe();
@@ -194,9 +198,9 @@ export default function App() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   const signIn = async () => {
-    if (!supabase) return;
+    if (!auth) return;
     try {
-      const { error } = await supabase.auth.signInWithOAuth({
+      const { error } = await auth.signInWithOAuth({
         provider: 'google',
         options: { redirectTo: `${window.location.origin}/auth/callback` },
       });
@@ -231,6 +235,13 @@ export default function App() {
           >
             <LayoutDashboard size={19} />
             BOQ workbench<span className="nav-badge">1</span>
+          </button>
+          <button
+            className={page === 'projects' ? 'nav-item active' : 'nav-item'}
+            onClick={() => setPage('projects')}
+          >
+            <FolderOpen size={19} />
+            Projects
           </button>
           <button
             className={page === 'sources' ? 'nav-item active' : 'nav-item'}
@@ -277,9 +288,11 @@ export default function App() {
             <strong>
               {page === 'workbench'
                 ? 'BOQ workbench'
-                : page === 'sources'
-                  ? 'Reference sources'
-                  : 'Setup'}
+                : page === 'projects'
+                  ? 'Projects'
+                  : page === 'sources'
+                    ? 'Reference sources'
+                    : 'Setup'}
             </strong>
           </div>
           <div className="topbar-right">
@@ -755,45 +768,65 @@ export default function App() {
               </section>
             </>
           )}
+          {page === 'projects' &&
+            (session ? (
+              <Projects
+                key={session.user.id}
+                userId={session.user.id}
+                token={session.access_token}
+              />
+            ) : (
+              <section className="card setup-card">
+                <FolderOpen size={27} />
+                <h1>Projects</h1>
+                <p>Sign in to create an organization and reopen its saved projects.</p>
+                <button className="button primary" onClick={() => setPage('setup')}>
+                  Go to sign-in
+                </button>
+              </section>
+            ))}
           {page === 'setup' && (
             <>
               <section className="page-heading">
                 <div>
                   <p className="eyebrow">LOCAL FOUNDATION</p>
                   <h1>A workspace you can build on.</h1>
-                  <p>Local tools first. Connect identity and project storage in the next slice.</p>
+                  <p>Manage sign-in and access to your organizations.</p>
                 </div>
               </section>
               <div className="setup-grid">
                 <section className="card setup-card">
                   <ShieldCheck size={27} />
-                  <h2>Google sign-in</h2>
+                  <h2>{localEmail ? 'Local account' : 'Google sign-in'}</h2>
                   <p>
-                    {supabase
-                      ? 'Supabase is configured in this frontend. Google provider settings must also be configured in Supabase.'
-                      : 'Configure a local Supabase instance and Google OAuth to enable real sign-in. The workbench runs without an account.'}
+                    {localEmail
+                      ? 'Accounts stay on this computer. Use a test email and a unique password of at least eight characters. No email is sent.'
+                      : auth
+                        ? 'Supabase is configured in this frontend. Google provider settings must also be configured in Supabase.'
+                        : 'Run npm run projects:start and restart the development server to enable local sign-in.'}
                   </p>
-                  {email ? (
+                  {session ? (
                     <>
-                      <p>Signed in as {email}</p>
+                      <p>Signed in as {email || session.user.id}</p>
                       <button
                         className="button secondary"
                         onClick={async () => {
-                          const result = await supabase?.auth.signOut();
+                          const result = await auth?.signOut({ scope: 'local' });
                           if (result?.error) setMessage('Sign-out failed. Please retry.');
                         }}
                       >
                         Sign out
                       </button>
                     </>
+                  ) : localEmail ? (
+                    <LocalLogin />
                   ) : (
-                    <button className="button primary" disabled={!supabase} onClick={signIn}>
+                    <button className="button primary" disabled={!auth} onClick={signIn}>
                       Continue with Google
                     </button>
                   )}
                   <p className="fine-print">
-                    Signing in does not save the current preview. Project persistence is not
-                    implemented yet.
+                    Organizations and projects are saved. BOQ previews clear on refresh.
                   </p>
                 </section>
                 <section className="card setup-card">
@@ -809,8 +842,8 @@ export default function App() {
                       Deterministic calculations and JSON export
                     </li>
                     <li>
-                      <span className="pending-dot" />
-                      Supabase projects and tenant permissions — next
+                      <Check size={16} />
+                      Project storage and organization permissions
                     </li>
                     <li>
                       <span className="pending-dot" />

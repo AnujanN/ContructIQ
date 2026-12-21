@@ -882,6 +882,58 @@ td {
 }
 .setup-card {
   padding: 30px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.project-grid {
+  align-items: start;
+}
+.project-form,
+.project-form label,
+.organization-picker {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  font-size: 0.88rem;
+}
+.project-form {
+  margin: 20px 0;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+  gap: 14px;
+}
+.project-form input,
+.organization-picker select {
+  border: 1px solid #baccc2;
+  border-radius: 8px;
+  padding: 10px;
+  width: 100%;
+  min-width: 0;
+  background: white;
+  appearance: auto;
+}
+.project-grid [role='alert'],
+.project-form [role='alert'] {
+  color: #963d24;
+}
+.project-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  text-align: left;
+  border-top: 1px solid var(--line);
+  padding: 14px 4px;
+  color: var(--green);
+  font-weight: 600;
+}
+.project-row:hover {
+  background: #eff7f2;
+}
+.project-row small {
+  display: block;
+  font-weight: 400;
+  color: #56675f;
 }
 .setup-card > svg {
   color: #779e83;

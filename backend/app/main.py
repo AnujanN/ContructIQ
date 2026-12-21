@@ -17,17 +17,19 @@ from app.body_limit import BodyLimitMiddleware
 from app.boq.parser import MAX_BYTES, BoqError, make_preview, read_table
 from app.boq.schemas import ColumnMapping, Inspection, Preview
 from app.config import get_settings
+from app.projects import router
 
 logger = logging.getLogger("constructiq")
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 settings = get_settings()
 app = FastAPI(title="ConstructIQ local workbench", version="0.1.0")
+app.include_router(router)
 app.add_middleware(BodyLimitMiddleware, max_bytes=MAX_BYTES + 65536)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
     allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 app.add_middleware(
     TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "api", "testserver"]
@@ -95,6 +97,10 @@ async def boq_error(request: Request, exc: BoqError):
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, exc: RequestValidationError):
+    if not request.url.path.startswith("/api/v1/local/"):
+        return error_response(
+            request, 422, "INVALID_REQUEST", "Check the ID and name (1–120 characters)."
+        )
     return error_response(request, 422, "INVALID_REQUEST", "Check the file, sheet and header row.")
 
 

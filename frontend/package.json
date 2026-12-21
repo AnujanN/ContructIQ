@@ -12,6 +12,7 @@
     "lint": "eslint . && prettier --check src *.json *.ts"
   },
   "dependencies": {
+    "@supabase/auth-js": "^2.109.0",
     "@supabase/supabase-js": "^2.57.4",
     "@tanstack/react-query": "^5.90.2",
     "lucide-react": "^0.468.0",

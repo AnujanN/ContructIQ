@@ -1,9 +1,10 @@
 # Google sign-in setup status
 
-Status: frontend integration prepared; no Supabase instance or Google OAuth provider has
-been connected or verified. No backend JWT-protected business API exists in this slice.
+Local email sign-in works with the isolated project services. Google OAuth requires
+separate provider credentials and has yet to be verified. For local email sign-in,
+follow the project startup steps in the README. The following steps use the CLI stack.
 
-1. Start Docker Desktop's Linux engine and initialize/start Supabase locally using the
+1. Stop the isolated services with `npm run projects:stop`. Start Supabase locally using the
    pinned project CLI. Follow its generated configuration and current local-development docs.
 2. Create a Google Cloud OAuth application and web client. Use the exact callback URL for
    that local Supabase Auth instance as Google's authorized redirect URI. Do not confuse
@@ -14,12 +15,15 @@ been connected or verified. No backend JWT-protected business API exists in this
    site URL consistently. If using `localhost`, configure that origin explicitly too.
 5. Copy `frontend/.env.example` to `frontend/.env.local`. Set the real local Supabase URL
    and its publishable/anon browser key. Never use a secret/service-role key in `VITE_*`.
-6. Restart Vite. Use Workspace setup > Continue with Google. Check successful login,
+6. Enable asymmetric ES256 or RS256 signing and confirm the issuer publishes its
+   public keys under `/.well-known/jwks.json`. Configure `AUTH_ISSUER` in `backend/.env`
+   to match the exact Supabase Auth issuer including `/auth/v1`. Apply the migrations,
+   set a private password on the CLI database's `constructiq_api` role and configure
+   `PROJECT_DATABASE_URL` for that login. Keep each issuer paired with its own database.
+7. Restart the API and Vite. Use Workspace setup > Continue with Google. Check successful login,
    cancellation, session refresh, logout and callback handling. Do not claim successful
    authentication from component mocks.
-7. Implement backend verification against the configured signing-key scheme, including
-   issuer, audience, signature, expiration, required subject and key rotation. Test before
-   enabling project persistence. Local CLI signing configuration must be inspected first.
+8. Verify that the protected API accepts the session and that projects reopen after refresh.
 
 Official references consulted during setup:
 - https://supabase.com/docs/guides/local-development/cli/getting-started

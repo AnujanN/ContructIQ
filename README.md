@@ -40,7 +40,43 @@ Stop containers with `docker compose stop`. Use either Docker or `npm run dev`, 
 at once, because they use the same ports. The Docker frontend uses a built-in development
 server and must be rebuilt after source changes; `npm run dev` offers host-file hot reload.
 
-### Local database schema
+### Save and reopen projects
+
+With Docker Desktop running, use the native app and the isolated Supabase PostgreSQL
+and Auth services. Keep the Supabase CLI stack stopped because it uses the same ports.
+
+```powershell
+npm run projects:start
+npm run dev
+```
+
+Open **Workspace setup** at http://127.0.0.1:5173 and choose **Register a new account**.
+Use a test address and a unique password. The local Auth service auto-confirms email,
+so it does not prove ownership of a real address. No mail is sent. Create an organization
+and project, reload, and choose **Projects** to reopen it. BOQ previews remain temporary.
+
+The startup command generates ignored local settings, starts loopback-only services,
+applies migrations, and configures the restricted database login. The database volume
+`constructiq-projects_project_data` persists across `npm run projects:stop` and is separate
+from the CLI database. Keep `.env.projects` private. The development frontend reads
+`VITE_LOCAL_AUTH_URL` from `frontend/.env.development.local`. Configured Supabase URL and
+publishable key take precedence. The API reads `backend/.env.projects` with overrides
+from `backend/.env`. Restart the development servers after changing configuration.
+
+Run the live checks against these services in a separate PowerShell window.
+
+```powershell
+$env:TEST_LOCAL_SUPABASE = "1"
+$env:TEST_LOCAL_PROJECTS = "1"
+uv run --directory backend pytest
+```
+
+The project test creates two disposable local accounts, checks cross-organization denial
+and viewer permissions, then removes its fixtures. The API verifies signed access tokens
+against Supabase Auth's public keys. PostgreSQL limits reads and writes by membership
+using the verified user ID within each transaction. See `docs/google-sso-setup.md`.
+
+### Alternative Supabase CLI database
 
 The CLI is locked as a project dependency. Local configuration is already included; start:
 
@@ -69,8 +105,8 @@ uv run --directory backend pytest tests/test_database.py
 The migration creates organizations, memberships, projects, BOQ uploads and lines in
 the private `constructiq` schema. Each revision has its own upload ID. The combination
 of upload ID, sheet and row number identifies a source line. The integration test uses
-a rollback so its fixtures disappear after it runs. The workbench still uses its
-in-memory preview pending authenticated project APIs. See `docs/google-sso-setup.md`.
+a rollback so its fixtures disappear after it runs. The CLI workflow alone does
+not configure the restricted project login or the API issuer.
 
 ## Implemented
 
@@ -80,13 +116,14 @@ in-memory preview pending authenticated project APIs. See `docs/google-sso-setup
 - Unit aliases (no guessed conversions), strict numeric validation and Decimal calculations.
 - Line-level issues, partial pricing, search/review filters, original-value detail drawer.
 - JSON export with data-kind labels, calculated results and limitations.
-- Optional Supabase frontend sign-in wiring; real Google SSO is not yet verified.
+- Local Supabase sign-in, organization ownership and project creation and retrieval.
+- Google SSO wiring is available and still requires provider setup and verification.
 - Backend and frontend tests, lockfiles and GitHub Actions workflow definition.
 
 ## Deliberate boundaries
 
-This local workbench does **not save** uploads or projects. Browser state disappears on
-refresh. The API processes a file for each request; framework-managed temporary multipart
+The BOQ workbench does **not save uploads**. Preview state disappears on
+refresh. The API processes a file for each request. Framework-managed temporary multipart
 files are closed afterward. Do not expose the local API publicly. Its routes are disabled
 when `APP_ENV=demo` or `production` or `LOCAL_WORKBENCH_ENABLED=false`.
 
@@ -97,7 +134,7 @@ yourself if that is the intended input. Money uses LKR; tax and delivery are not
 Amounts are rounded per line to two places using ROUND_HALF_UP. Rows with errors or
 missing rates are excluded from calculated totals; warnings remain visible.
 
-Official reference ingestion, organizations/projects, tenant authorization, authenticated
+Official reference ingestion, BOQ revision saving, authenticated
 private storage, matching, quotation comparison and LangGraph analysis remain pending.
 The UI explicitly distinguishes these from implemented features. Cloud deployment is deferred.
 
