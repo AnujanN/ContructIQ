@@ -4,6 +4,8 @@
   "version": "0.1.0",
   "workspaces": ["frontend"],
   "scripts": {
+    "references:validate": "uv run --directory backend python -m app.ingest --validate",
+    "references:import": "uv run --directory backend python -m app.ingest",
     "dev": "concurrently --kill-others --names api,web \"uv run --directory backend uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload --reload-dir app\" \"npm run dev --workspace frontend\"",
     "build": "npm run build --workspace frontend",
     "test": "uv run --directory backend pytest && npm run test --workspace frontend",

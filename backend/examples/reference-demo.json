@@ -1,0 +1,12 @@
+{
+  "source_key": "demo-materials",
+  "edition": "demo-v1",
+  "title": "Sample material references",
+  "publisher": "ConstructIQ synthetic fixture",
+  "region": "Colombo District (simulation)",
+  "rate_type": "material_reference_rate",
+  "currency": "LKR",
+  "usage_notes": "Invented values for local testing only. No market or supplier evidence.",
+  "synthetic": true,
+  "page_count": 1
+}

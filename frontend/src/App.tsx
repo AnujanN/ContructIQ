@@ -25,6 +25,7 @@ import { money, request } from './api';
 import type { Session } from '@supabase/auth-js';
 import { auth, localEmail } from './supabase';
 import Projects from './Projects';
+import References from './References';
 import LocalLogin from './LocalLogin';
 import type { BoqLine, Inspection, Mapping, Preview, SavedPreview } from './types';
 
@@ -798,41 +799,7 @@ export default function App() {
               </div>
             </>
           )}
-          {page === 'sources' && (
-            <>
-              <section className="page-heading">
-                <div>
-                  <p className="eyebrow">REFERENCE LIBRARY</p>
-                  <h1>Trace every rate to its source.</h1>
-                  <p>Official benchmarks will live here once their provenance is verified.</p>
-                </div>
-              </section>
-              <section className="card source-card">
-                <Layers3 size={35} />
-                <h2>No verified reference records yet</h2>
-                <p>
-                  The planned sources are Colombo BSR 2026 and the Western Province material price
-                  list 2025. Their availability, editions and usage terms still need verification.
-                </p>
-                <div className="source-rules">
-                  <div>
-                    <strong>Composite work-item rates</strong>
-                    <p>
-                      Benchmark equivalent construction work, with specifications and units checked.
-                    </p>
-                  </div>
-                  <div>
-                    <strong>Material reference rates</strong>
-                    <p>Keep separate from composite rates and customer-supplied quotations.</p>
-                  </div>
-                </div>
-                <p className="fine-print">
-                  No source records, matching scores or market prices are fabricated in this
-                  workbench.
-                </p>
-              </section>
-            </>
-          )}
+          {page === 'sources' && <References />}
           {page === 'projects' &&
             (session ? (
               <Projects

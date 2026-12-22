@@ -18,6 +18,7 @@ from app.boq.revisions import router as revisions
 from app.boq.schemas import Inspection, Preview
 from app.config import get_settings
 from app.projects import router
+from app.references import library, rates
 
 logger = logging.getLogger("constructiq")
 logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -131,10 +132,13 @@ def status():
     return {
         "mode": "local",
         "persistence": False,
-        "reference_records": 0,
         "features": ["boq_inspection", "column_mapping", "decimal_calculation", "json_export"],
         "limits": {"max_bytes": MAX_BYTES, "max_rows": 500},
     }
+
+
+app.get("/api/v1/local/references", dependencies=[Depends(local_only)])(library)
+app.get("/api/v1/local/references/{run_id}", dependencies=[Depends(local_only)])(rates)
 
 
 async def file_data(file: UploadFile) -> bytes:

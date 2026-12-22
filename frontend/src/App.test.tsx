@@ -32,7 +32,7 @@ test('empty workbench does not invent totals or reference records', async () => 
   expect(screen.getByRole('heading', { name: /Your quantities/ })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /Export review/ })).toBeDisabled();
   await userEvent.click(screen.getByRole('button', { name: 'Reference sources' }));
-  expect(screen.getByText('No verified reference records yet')).toBeInTheDocument();
+  expect(await screen.findByText('No verified reference records yet')).toBeInTheDocument();
 });
 
 test('upload requires mapping confirmation and renders server validation', async () => {
@@ -127,4 +127,49 @@ test('large decimal strings retain exact digits for display', () => {
   expect(money('999999999999999999.99')).toBe('999,999,999,999,999,999.99');
   expect(money('0')).toBe('0.00');
   expect(money(null)).toBe('—');
+});
+
+test('reference search preserves sample labels, exact rates and import status', async () => {
+  const source = {
+    id: 'run',
+    version_rank: 1,
+    summary: { accepted: 2, rejected: 0 },
+    metadata: {
+      title: 'Samples',
+      region: 'Colombo',
+      synthetic: true,
+      rate_type: 'material_reference_rate',
+    },
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => ({
+      ok: true,
+      json: async () =>
+        url.endsWith('/run')
+          ? [
+              { code: 'A1', description: 'Steel', amount: '123.450000', unit: 'kg', page: 1 },
+              { code: 'A2', description: 'Sand', amount: '91.123456', unit: 'm³', page: 2 },
+            ]
+          : {
+              sources: [source],
+              runs: [
+                {
+                  id: 'retry',
+                  title: 'Samples',
+                  status: 'duplicate',
+                  summary: { reason: 'Same file' },
+                },
+              ],
+            },
+    })),
+  );
+  mount();
+  await userEvent.click(screen.getByRole('button', { name: 'Reference sources' }));
+  expect(await screen.findByText('123.45')).toBeInTheDocument();
+  expect(screen.getByText(/Synthetic sample/)).toBeInTheDocument();
+  expect(screen.getByText(/duplicate · Same file/)).toBeInTheDocument();
+  await userEvent.type(screen.getByRole('searchbox'), 'sand');
+  expect(screen.getByText('91.123456')).toBeInTheDocument();
+  expect(screen.queryByText('Steel')).toBeNull();
 });

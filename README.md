@@ -72,6 +72,12 @@ Retries with identical project, file content, sheet, header row, mapping, data k
 and parser and formula versions reuse the existing revision. Changes create a new
 revision and preserve the previous results.
 
+### Reference rates
+
+Follow the [reference import guide](docs/data-sources.md) to validate a CSV extract
+or supported PDF table, load a versioned snapshot and browse **Reference sources**.
+The included rates are synthetic. No official price schedule is bundled.
+
 ### Local project services
 
 The startup command generates ignored local settings, starts loopback-only services,
@@ -154,7 +160,7 @@ yourself if that is the intended input. Money uses LKR; tax and delivery are not
 Amounts are rounded per line to two places using ROUND_HALF_UP. Rows with errors or
 missing rates are excluded from calculated totals; warnings remain visible.
 
-Official reference ingestion, authenticated
+Verification of the official schedules, authenticated
 private storage, matching, quotation comparison and LangGraph analysis remain pending.
 The UI explicitly distinguishes these from implemented features. Cloud deployment is deferred.
 

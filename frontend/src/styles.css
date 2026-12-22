@@ -854,26 +854,45 @@ td {
   font-size: 0.88rem;
   line-height: 1.8;
 }
-.source-rules {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 20px;
-  margin: 30px auto;
-  max-width: 720px;
-  text-align: left;
+.references .card {
+  margin-top: 20px;
 }
-.source-rules > div {
+.references details {
+  font-size: 0.88rem;
+  line-height: 1.9;
+  color: #415a4d;
+}
+.references summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--green);
+}
+.rate-search,
+.import-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+  padding: 16px 0;
+  font-size: 0.85rem;
+  color: #425b4d;
+}
+.import-row {
+  border-top: 1px solid var(--line);
+}
+.rate-search input {
+  padding: 10px 14px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  padding: 20px;
+  width: min(100%, 340px);
 }
-.source-rules strong {
-  font-size: 0.9rem;
+.references .table-scroll {
+  max-height: 480px;
 }
-.source-rules p {
-  font-size: 0.82rem;
-  color: #8b9d90;
-  margin-top: 8px;
+.references td:nth-child(2) {
+  white-space: normal;
+  min-width: 180px;
 }
 .setup-grid {
   display: grid;
@@ -1283,9 +1302,6 @@ th {
     text-align: center;
     font-size: 0.66rem;
     align-items: flex-start;
-  }
-  .source-rules {
-    grid-template-columns: 1fr;
   }
   .source-card {
     padding: 25px;
