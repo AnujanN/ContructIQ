@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Layers3 } from 'lucide-react';
 import { request } from './api';
+import MatchPanel from './MatchPanel';
+import type { BoqLine } from './types';
 
 type Summary = {
   accepted: number;
@@ -46,7 +48,7 @@ type Rate = {
 };
 const base = '/api/v1/local/references';
 
-export default function References() {
+export default function References({ lines }: { lines: BoqLine[] }) {
   const [id, setId] = useState('');
   const library = useQuery({
     queryKey: ['references'],
@@ -90,7 +92,7 @@ export default function References() {
               ))}
             </select>
           </label>
-          <RateTable key={current.id} source={current} />
+          <RateTable key={current.id} source={current} lines={lines} />
         </>
       ) : (
         <section className="card source-card">
@@ -127,7 +129,7 @@ export default function References() {
   );
 }
 
-function RateTable({ source }: { source: Source }) {
+function RateTable({ source, lines }: { source: Source; lines: BoqLine[] }) {
   const [query, setQuery] = useState('');
   const rates = useQuery({
     queryKey: ['rates', source.id],
@@ -172,6 +174,11 @@ function RateTable({ source }: { source: Source }) {
         </p>
         <code>SHA-256 {source.sha256}</code>
       </details>
+      <MatchPanel
+        runId={source.id}
+        lines={lines}
+        example={meta.synthetic && meta.rate_type === 'material_reference_rate'}
+      />
       <div className="rate-search">
         <input
           type="search"

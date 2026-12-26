@@ -18,7 +18,7 @@ from app.boq.revisions import router as revisions
 from app.boq.schemas import Inspection, Preview
 from app.config import get_settings
 from app.projects import router
-from app.references import library, rates
+from app.references import library, match_rates, rates
 
 logger = logging.getLogger("constructiq")
 logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -99,6 +99,10 @@ async def boq_error(request: Request, exc: BoqError):
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, exc: RequestValidationError):
+    if request.url.path.endswith("/matches"):
+        return error_response(
+            request, 422, "INVALID_REQUEST", "Check the source, description, unit and rate type."
+        )
     if not request.url.path.startswith("/api/v1/local/") and "/boq-uploads" not in request.url.path:
         return error_response(
             request, 422, "INVALID_REQUEST", "Check the ID and name (1–120 characters)."
@@ -139,6 +143,9 @@ def status():
 
 app.get("/api/v1/local/references", dependencies=[Depends(local_only)])(library)
 app.get("/api/v1/local/references/{run_id}", dependencies=[Depends(local_only)])(rates)
+app.post("/api/v1/local/references/{run_id}/matches", dependencies=[Depends(local_only)])(
+    match_rates
+)
 
 
 async def file_data(file: UploadFile) -> bytes:

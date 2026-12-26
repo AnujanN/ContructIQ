@@ -7,6 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 
 from app.config import get_settings
+from app.matching import MatchRequest, Results, rank
 from app.projects import project_engine
 
 
@@ -54,9 +55,11 @@ def rates(run_id: UUID):
                 db.execute(
                     text("""
                 SELECT code,original->>'description' AS description, unit,
-                       original->>'unit' AS original_unit, amount::text AS amount, page
+                       original->>'unit' AS original_unit, amount::text AS amount, page,
+                       d.metadata->>'rate_type' AS rate_type
                 FROM constructiq.rate_observations o
                 JOIN constructiq.ingestion_runs r ON r.id=o.run_id
+                JOIN constructiq.source_documents d ON d.id=r.document_id
                 WHERE r.id=:id AND r.status='completed' ORDER BY source_row
             """),
                     {"id": run_id},
@@ -69,3 +72,8 @@ def rates(run_id: UUID):
             return [dict(r) for r in rows]
     except OperationalError as exc:
         raise HTTPException(503, "Reference library unavailable.") from exc
+
+
+def match_rates(run_id: UUID, query: MatchRequest) -> Results:
+    rows = rates(run_id)
+    return rank(query, rows[0]["rate_type"], rows)

@@ -799,7 +799,9 @@ export default function App() {
               </div>
             </>
           )}
-          {page === 'sources' && <References />}
+          {page === 'sources' && (
+            <References key={session?.user.id ?? 'local'} lines={preview?.lines ?? []} />
+          )}
           {page === 'projects' &&
             (session ? (
               <Projects
@@ -887,7 +889,7 @@ export default function App() {
                     </li>
                     <li>
                       <span className="pending-dot" />
-                      Official data, matching and quotations — planned
+                      Official data verification and quotation comparison — planned
                     </li>
                     <li>
                       <span className="pending-dot" />

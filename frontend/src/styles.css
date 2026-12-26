@@ -890,6 +890,65 @@ td {
 .references .table-scroll {
   max-height: 480px;
 }
+.match-panel {
+  background: #f4f8f6;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin-top: 18px;
+  padding: 20px;
+  font-size: 0.9rem;
+}
+.match-panel h3 {
+  font-weight: 650;
+  font-size: 1rem;
+}
+.match-panel p,
+.match-panel small {
+  display: block;
+  color: #476256;
+  margin-top: 5px;
+}
+.match-panel form {
+  display: grid;
+  grid-template-columns: 1fr 2fr auto;
+  gap: 12px;
+  align-items: end;
+  margin: 16px 0;
+}
+.match-panel label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.match-panel .match-wide {
+  grid-column: 1/-1;
+}
+.match-panel input,
+.match-panel select {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #bccdc4;
+  height: 42px;
+  background: white;
+  border-radius: 8px;
+  padding: 0 10px;
+  appearance: auto;
+}
+.match-panel .text-button {
+  grid-column: 1/-1;
+  justify-self: start;
+}
+.match-panel article {
+  padding: 14px;
+  background: white;
+  border-radius: 8px;
+  margin: 12px 0;
+}
+@media (max-width: 720px) {
+  .match-panel form {
+    grid-template-columns: 1fr;
+  }
+}
 .references td:nth-child(2) {
   white-space: normal;
   min-width: 180px;

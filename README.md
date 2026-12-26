@@ -78,6 +78,20 @@ Follow the [reference import guide](docs/data-sources.md) to validate a CSV extr
 or supported PDF table, load a versioned snapshot and browse **Reference sources**.
 The included rates are synthetic. No official price schedule is bundled.
 
+### Find similar items
+
+Under **Reference sources**, choose a snapshot and enter a description or select
+a validated workbench line. Confirm the billing unit and whether the line is a
+material or a composite work item. Select **Find candidates**. The synthetic
+material snapshot includes a **Try steel example** shortcut.
+
+The local matcher checks the rate category and normalized unit, rejects conflicting
+numeric terms and ranks up to three candidates using TF-IDF cosine similarity.
+It requires at least one shared descriptive term. Scores measure wording similarity
+on a 0–1 scale. Missing specifications, synonyms and complex dimensions can still
+lead to incorrect results. Confirm grade, scope, location and validity independently.
+This exploratory search saves no decisions and changes no BOQ amounts.
+
 ### Local project services
 
 The startup command generates ignored local settings, starts loopback-only services,
@@ -161,7 +175,7 @@ Amounts are rounded per line to two places using ROUND_HALF_UP. Rows with errors
 missing rates are excluded from calculated totals; warnings remain visible.
 
 Verification of the official schedules, authenticated
-private storage, matching, quotation comparison and LangGraph analysis remain pending.
+private storage, semantic matching, saved reviews, quotation comparison and LangGraph analysis remain pending.
 The UI explicitly distinguishes these from implemented features. Cloud deployment is deferred.
 
 ## Checks
