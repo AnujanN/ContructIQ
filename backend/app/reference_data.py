@@ -10,9 +10,9 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
 
-from app.boq.parser import UNIT_ALIASES, parse_number
+from app.boq.parser import UNIT_ALIASES, parse_number, read_table
 
-PARSER = "reference-v1"
+PARSER = {".csv": "reference-v1", ".pdf": "reference-pdf-v2", ".xlsx": "reference-xlsx-v1"}
 FIELDS = ["code", "description", "unit", "amount", "page"]
 MAX_ROWS = 5000
 
@@ -35,9 +35,18 @@ class Source(BaseModel):
     synthetic: bool = False
     page_count: int = Field(ge=1, le=2000)
     pages: list[int] = Field(default_factory=list, max_length=50)
+    sheet: str | None = None
+    header_row: int = Field(default=1, ge=1, le=20)
+
+    def metadata(self) -> dict:
+        # Preserve the identity of existing CSV and PDF snapshots.
+        excluded = set() if self.sheet else {"sheet", "header_row"}
+        return self.model_dump(mode="json", exclude=excluded)
 
     @model_validator(mode="after")
     def provenance(self) -> Self:
+        if (self.sheet and self.pages) or (not self.sheet and self.header_row != 1):
+            raise ValueError("Use a sheet with a header row for Excel, or a page list for PDF.")
         if not self.synthetic:
             if not self.source_url or self.source_url.scheme != "https" or not self.retrieved_at:
                 raise ValueError("Provide a public HTTPS source URL and retrieval timestamp.")
@@ -65,6 +74,18 @@ def csv_rows(data: bytes):
             yield dict(zip(FIELDS, cells, strict=False)) if len(cells) == 5 else {"cells": cells}
 
 
+def excel_rows(data: bytes, source: Source):
+    if not source.sheet:
+        raise ValueError("Specify the Excel worksheet in the manifest.")
+    table = read_table(data, "schedule.xlsx", source.sheet, source.header_row)
+    headers = table.inspection.headers
+    if [h.casefold() for h in headers] != FIELDS:
+        raise ValueError("Expected Excel columns code, description, unit, amount, page.")
+    for number, values in table.rows:
+        row = {key: values[h] for key, h in zip(FIELDS, headers, strict=True)}
+        yield {**row, "sheet": source.sheet, "worksheet_row": str(number)}
+
+
 def pdf_rows(data: bytes, source: Source):
     import pymupdf
 
@@ -78,7 +99,7 @@ def pdf_rows(data: bytes, source: Source):
             if not page.get_text().strip():
                 raise ValueError(f"No usable text on page {page_number}. Review the scan manually.")
             matched = False
-            for table in page.find_tables().tables:
+            for table_no, table in enumerate(page.find_tables().tables, 1):
                 rows = table.extract()
                 if not rows:
                     continue
@@ -93,12 +114,16 @@ def pdf_rows(data: bytes, source: Source):
                     continue
                 if not headers[-1].startswith(("rate", "basiccost", "amount")):
                     continue
-                for cells in rows[1:]:
+                for row_number, cells in enumerate(rows[1:], 2):
                     matched = True
                     values = [v or "" for v in cells]
-                    yield dict(
+                    record = dict(
                         zip(FIELDS, [*values[:2], *values[-2:], str(page_number)], strict=True)
                     )
+                    record.update(table=str(table_no), table_row=str(row_number))
+                    if len(headers) == 6:
+                        record.update(alternate_unit=values[2], alternate_amount=values[3])
+                    yield record
             if not matched:
                 raise ValueError(f"No supported table on page {page_number}. Review a CSV extract.")
 
@@ -108,12 +133,16 @@ def normalize(value: str) -> str:
 
 
 def extract(data: bytes, suffix: str, source: Source):
-    if suffix == ".pdf":
+    if suffix == ".xlsx" and not source.pages:
+        rows = excel_rows(data, source)
+    elif source.sheet:
+        raise ValueError("An Excel sheet requires an XLSX file.")
+    elif suffix == ".pdf":
         rows = pdf_rows(data, source)
     elif suffix == ".csv" and not source.pages:
         rows = csv_rows(data)
     else:
-        raise ValueError("Use a PDF with selected pages or CSV without page selection.")
+        raise ValueError("Use a PDF with selected pages, an XLSX worksheet or a CSV extract.")
     records = []
     for row in rows:
         if len(records) >= MAX_ROWS:
@@ -137,7 +166,9 @@ def validate(rows: list[dict], source: Source):
         unit = UNIT_ALIASES.get(normalize(row.get("unit", "")))
         price = parse_number(row.get("amount", ""), "Amount", [])
         page = row.get("page", "").strip()
-        if not code or len(code) > 100 or not description or description.startswith("="):
+        if source.sheet and code.startswith("="):
+            reason = "Formula in item code"
+        elif not code or len(code) > 100 or not description or description.startswith("="):
             reason = "Missing or invalid code, description or columns"
         elif counts[code] > 1:
             duplicates += 1

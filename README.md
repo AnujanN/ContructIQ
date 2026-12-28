@@ -74,9 +74,37 @@ revision and preserve the previous results.
 
 ### Reference rates
 
-Follow the [reference import guide](docs/data-sources.md) to validate a CSV extract
-or supported PDF table, load a versioned snapshot and browse **Reference sources**.
+Follow the [reference import guide](docs/data-sources.md) to validate CSV, XLSX
+or supported PDF tables, load a versioned snapshot and browse **Reference sources**.
 The included rates are synthetic. No official price schedule is bundled.
+
+Preview an extract without writing to the database. Run from the repository root
+with input paths relative to `backend/`.
+
+```sh
+npm run references:review -- examples/reference-demo.csv examples/reference-demo.json
+```
+
+Open the HTML report in `artifacts/reference-review/`. It includes source values,
+accepted rates, rejection reasons and, for PDFs, images of the selected pages.
+Keep reports private. Check the edition, permitted use, missing rows, units and
+amounts. Six-column work schedules use the metric pair and show the other rate
+for comparison. A report with rejected rows still opens even if the command exits
+with status 1.
+
+To guard against changes after review, replace `KEY` with the printed review key.
+The optional check covers file contents, manifest settings and parser version.
+Import saves accepted rows and records rejections separately.
+
+```sh
+npm run references:import -- examples/reference-demo.csv examples/reference-demo.json --reviewed KEY
+```
+
+For XLSX, set `"sheet": "Materials"` to the worksheet name and `"header_row": 1`
+to the one-based header position (1–20). Omit `pages`. Use the columns
+`code, description, unit, amount, page` in order, with literal values and a
+source page within `page_count`. The workbook limit is 2 MiB and 10 sheets,
+with up to 500 data rows in the selected sheet.
 
 ### Find similar items
 

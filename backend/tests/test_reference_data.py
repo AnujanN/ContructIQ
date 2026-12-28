@@ -1,14 +1,17 @@
 import os
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 from uuid import uuid4
 
 import psycopg
 import pymupdf
 import pytest
+from openpyxl import Workbook
 from pydantic import ValidationError
 
-from app.ingest import LOCAL_DB, ROOT, ingest
+from app.ingest import LOCAL_DB, ROOT, ingest, review_key
 from app.reference_data import Source, extract, validate
+from app.reference_review import write_review
 
 
 @pytest.fixture
@@ -45,7 +48,7 @@ def test_provenance_and_date_checks(source):
             Source.model_validate({**source.model_dump(), **changes})
 
 
-def test_pdf_only_selected_pages_and_metric_column(source):
+def test_pdf_only_selected_pages_and_metric_column(source, tmp_path):
     source = source.model_copy(
         update={"pages": [2], "page_count": 2, "rate_type": "schedule_work_item_rate"}
     )
@@ -66,8 +69,60 @@ def test_pdf_only_selected_pages_and_metric_column(source):
     accepted, _, _ = validate(extract(data, ".pdf", source), source)
     assert accepted[0]["page"] == 2
     assert accepted[0]["original"]["amount"] == "7100.50"
+    assert accepted[0]["original"]["alternate_amount"] == "20000"
+    key = review_key(data, ".pdf", source)
+    report = write_review(tmp_path, "fixture.pdf", data, source, accepted, [], key)
+    html = report.read_text(encoding="utf-8")
+    assert "Original page 2" in html and "data:image/png;base64," in html
+    assert "Other column · 20000 / Cube" in html and "LKR 7100.50 / m³" in html
     with pytest.raises(ValueError, match="No usable text"):
         extract(data, ".pdf", source.model_copy(update={"pages": [1]}))
+
+
+def workbook(price=120):
+    book = Workbook()
+    sheet = book.create_sheet("Materials")
+    sheet.append(["Synthetic sample"])
+    sheet.append(["Code", "Description", "Unit", "Amount", "Page"])
+    sheet.append([])
+    sheet.append(["S01", "Steel <wire>", "kilogram", price, 1])
+    sheet.append(["S02", "Rejected steel", "kg", "=20+10", 1])
+    buffer = BytesIO()
+    book.save(buffer)
+    book.close()
+    return buffer.getvalue()
+
+
+def test_excel_preserves_sheet_row_and_rejects_formulas(source, tmp_path):
+    data = workbook()
+    with pytest.raises(ValueError, match="worksheet"):
+        extract(data, ".xlsx", source)
+    source = source.model_copy(update={"sheet": "Materials", "header_row": 2})
+    accepted, rejected, summary = validate(extract(data, ".xlsx", source), source)
+    assert summary["extracted"] == 2
+    assert accepted[0]["original"]["worksheet_row"] == "4"
+    assert accepted[0]["unit"] == "kg"
+    assert rejected[0]["original"]["amount"] == "=20+10"
+    key = review_key(data, ".xlsx", source)
+    report = write_review(tmp_path, "rates.xlsx", data, source, accepted, rejected, key)
+    html = report.read_text(encoding="utf-8")
+    assert "Materials · row 4" in html and "Steel &lt;wire&gt;" in html
+    assert "Expected a positive LKR amount" in html
+    assert "1 passed validation · 1 rejected" in html
+
+
+def test_review_check_precedes_writes(source, tmp_path):
+    path = tmp_path / "sample.csv"
+    data = b"code,description,unit,amount,page\nR01,Wire,kg,240,1"
+    key = review_key(data, ".csv", source)
+    path.write_bytes(data)
+    changed = source.model_copy(update={"edition": "new"})
+    with pytest.raises(ValueError, match="Review the extract again"):
+        ingest(path, changed, tmp_path / "archive", reviewed=key)
+    path.write_bytes(data.replace(b"240", b"250"))
+    with pytest.raises(ValueError, match="Review the extract again"):
+        ingest(path, source, tmp_path / "archive", reviewed=key)
+    assert not (tmp_path / "archive").exists()
 
 
 @pytest.mark.skipif(os.getenv("TEST_LOCAL_PROJECTS") != "1", reason="requires project services")
@@ -104,6 +159,28 @@ def test_concurrent_imports_corrections_and_invalid_retries(tmp_path, source):
                 (key,),
             ).fetchall()
             assert amounts == [(12,), (13,)]
+            sheet = source.model_copy(update={"sheet": "Materials", "header_row": 2})
+            xlsx = tmp_path / "rates.xlsx"
+            xlsx.write_bytes(workbook())
+            reviewed = review_key(xlsx.read_bytes(), ".xlsx", sheet)
+            imported = ingest(xlsx, sheet, tmp_path / "archive", reviewed=reviewed)
+            assert imported["accepted"] == 1 and imported["rejected"] == 1
+            assert (
+                ingest(xlsx, sheet, tmp_path / "archive", reviewed=reviewed)["status"]
+                == "duplicate"
+            )
+            xlsx.write_bytes(workbook(130))
+            assert ingest(xlsx, sheet, tmp_path / "archive")["status"] == "completed"
+            history = db.execute(
+                """
+                SELECT amount, original->>'worksheet_row' FROM constructiq.rate_observations o
+                JOIN constructiq.ingestion_runs r ON o.run_id=r.id
+                JOIN constructiq.source_documents d ON r.document_id=d.id
+                WHERE source_key=%s AND code='S01' ORDER BY r.finished_at
+            """,
+                (key,),
+            ).fetchall()
+            assert history == [(120, "4"), (130, "4")]
         finally:
             for table in ("rate_observations", "ingestion_rejections"):
                 db.execute(

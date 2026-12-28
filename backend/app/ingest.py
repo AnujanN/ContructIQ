@@ -87,13 +87,29 @@ def load_rows(db, run_id, accepted, rejected):
             )
 
 
-def ingest(path: Path, source: Source, directory: Path = ARCHIVE):
+def read_source(path: Path) -> bytes:
     with path.open("rb") as stream:
         data = stream.read(MAX_SIZE + 1)
     if len(data) > MAX_SIZE:
         raise ValueError("Source exceeds 32 MiB.")
+    return data
+
+
+def review_key(data: bytes, suffix: str, source: Source) -> str:
+    settings = json.dumps([PARSER[suffix], source.metadata()], sort_keys=True)
+    return hashlib.sha256(settings.encode() + b"\0" + data).hexdigest()
+
+
+def ingest(path: Path, source: Source, directory: Path = ARCHIVE, *, reviewed: str | None = None):
+    data = read_source(path)
+    suffix = path.suffix.lower()
+    if suffix not in PARSER:
+        raise ValueError("Expected CSV, PDF or XLSX.")
+    if reviewed is not None and review_key(data, suffix, source) != reviewed:
+        raise ValueError("The source, manifest or parser changed. Review the extract again.")
+    version = PARSER[suffix]
     digest = hashlib.sha256(data).hexdigest()
-    meta = source.model_dump(mode="json")
+    meta = source.metadata()
     with psycopg.connect(LOCAL_DB, autocommit=True) as db:
         # One dedicated connection per CLI run. Closing it releases both locks.
         db.execute("SELECT pg_advisory_lock(hashtextextended(%s,1))", (digest,))
@@ -127,17 +143,17 @@ def ingest(path: Path, source: Source, directory: Path = ARCHIVE):
             INSERT INTO constructiq.ingestion_runs(document_id,parser_version,status)
             VALUES (%s,%s,'running') RETURNING id
         """,
-            (doc, PARSER),
+            (doc, version),
         ).fetchone()[0]
         try:
-            if any(stored[k] != v for k, v in meta.items() if k != "retrieved_at"):
+            if any(stored.get(k) != v for k, v in meta.items() if k != "retrieved_at"):
                 raise ValueError("Source metadata changed. Use a distinct source key or edition.")
             existing = db.execute(
                 """
                 SELECT id FROM constructiq.ingestion_runs
                 WHERE document_id=%s AND parser_version=%s AND status='completed'
             """,
-                (doc, PARSER),
+                (doc, version),
             ).fetchone()
             if existing:
                 return finish(
@@ -157,7 +173,7 @@ def ingest(path: Path, source: Source, directory: Path = ARCHIVE):
                     AND r.summary->>'rejected'='0'
                     AND (d.metadata - 'retrieved_at')=(%s::jsonb - 'retrieved_at')
                 """,
-                    (*key, PARSER, summary["fingerprint"], Jsonb(meta)),
+                    (*key, version, summary["fingerprint"], Jsonb(meta)),
                 ).fetchone()
                 if same:
                     return finish(
@@ -181,17 +197,34 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("file", type=Path)
     parser.add_argument("manifest", type=Path)
-    parser.add_argument("--validate", action="store_true", help="Dry run without database writes")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--validate", action="store_true", help="Dry run without database writes")
+    mode.add_argument("--review", action="store_true", help="Preview rows in an offline report")
+    mode.add_argument("--reviewed", help="Require this review key before writing to the database")
     args = parser.parse_args()
     source = Source.model_validate_json(args.manifest.read_bytes())
-    if args.validate:
-        if args.file.stat().st_size > MAX_SIZE:
-            parser.error("Source exceeds 32 MiB.")
-        rows = extract(args.file.read_bytes(), args.file.suffix.lower(), source)
+    if args.validate or args.review:
+        data = read_source(args.file)
+        suffix = args.file.suffix.lower()
+        rows = extract(data, suffix, source)
         accepted, rejected, summary = validate(rows, source)
+        if args.review:
+            from app.reference_review import write_review
+
+            key = review_key(data, suffix, source)
+            report = write_review(
+                ROOT / "artifacts/reference-review",
+                args.file.name,
+                data,
+                source,
+                accepted,
+                rejected,
+                key,
+            )
+            summary.update(review_key=key, report=str(report))
         print(json.dumps({**summary, "rejections": rejected}, indent=2))
         return 0 if accepted and not rejected else 1
-    report = ingest(args.file, source)
+    report = ingest(args.file, source, reviewed=args.reviewed)
     print(json.dumps(report, indent=2))
     return int(report["status"] == "failed")
 
