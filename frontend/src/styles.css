@@ -1035,6 +1035,13 @@ td {
 .revisions p {
   margin: 8px 0;
 }
+.revision-entry {
+  margin-bottom: 16px;
+  overflow-wrap: anywhere;
+}
+.revision-entry > small {
+  color: #56675f;
+}
 .revision-notice,
 .page-heading > div {
   overflow-wrap: anywhere;

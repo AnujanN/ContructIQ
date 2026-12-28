@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from app.ingest import LOCAL_DB, ROOT, ingest, review_key
 from app.reference_data import Source, extract, validate
 from app.reference_review import write_review
+from app.storage import SOURCES, local_storage
 
 
 @pytest.fixture
@@ -131,7 +132,7 @@ def test_concurrent_imports_corrections_and_invalid_retries(tmp_path, source):
     source = source.model_copy(update={"source_key": key})
     path = tmp_path / "rates.csv"
     header = "code,description,unit,amount,page\n"
-    rows = ["A,Concrete,m3,12.00,1\n", "B,Steel,kg,20,1\n"]
+    rows = [f"A,Concrete {key},m3,12.00,1\n", "B,Steel,kg,20,1\n"]
     path.write_text(header + "".join(rows))
 
     def run():
@@ -142,6 +143,19 @@ def test_concurrent_imports_corrections_and_invalid_retries(tmp_path, source):
             with ThreadPoolExecutor(2) as pool:
                 results = list(pool.map(lambda _: run(), range(2)))
             assert sorted(r["status"] for r in results) == ["completed", "duplicate"]
+            retained = ingest(path, source, tmp_path / "archive", store_original=True)
+            assert retained["status"] == "duplicate"
+            bucket, digest = db.execute(
+                "SELECT storage_bucket, object_key FROM constructiq.source_documents "
+                "WHERE source_key=%s",
+                (key,),
+            ).fetchone()
+            assert bucket == SOURCES
+            assert local_storage().download(f"{bucket}/{digest}", digest) == path.read_bytes()
+            assert (
+                ingest(path, source, tmp_path / "archive", store_original=True)["status"]
+                == "duplicate"
+            )
             path.write_text(header + rows[1] + rows[0].replace("12.00", "12"))
             assert run()["reason"] == "Same normalized rows"
             path.write_text(header + rows[0].replace("12.00", "13") + rows[1])
@@ -182,6 +196,15 @@ def test_concurrent_imports_corrections_and_invalid_retries(tmp_path, source):
             ).fetchall()
             assert history == [(120, "4"), (130, "4")]
         finally:
+            originals = db.execute(
+                "SELECT object_key FROM constructiq.source_documents "
+                "WHERE source_key=%s AND storage_bucket IS NOT NULL",
+                (key,),
+            ).fetchall()
+            if originals:
+                local_storage()._request(
+                    "DELETE", "/object/" + SOURCES, json={"prefixes": [row[0] for row in originals]}
+                ).raise_for_status()
             for table in ("rate_observations", "ingestion_rejections"):
                 db.execute(
                     f"""

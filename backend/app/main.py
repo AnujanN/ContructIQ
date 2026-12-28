@@ -22,6 +22,8 @@ from app.references import library, match_rates, rates
 
 logger = logging.getLogger("constructiq")
 logging.basicConfig(level=logging.INFO, format="%(message)s")
+# HTTPX request logs include signed Storage query strings.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 settings = get_settings()
 app = FastAPI(title="ConstructIQ local workbench", version="0.1.0")
 app.include_router(router)

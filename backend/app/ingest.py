@@ -10,6 +10,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from app.reference_data import PARSER, Source, extract, validate
+from app.storage import SOURCES, local_storage
 
 ROOT = Path(__file__).resolve().parents[2]
 ARCHIVE = ROOT / "data/raw/references"
@@ -100,7 +101,14 @@ def review_key(data: bytes, suffix: str, source: Source) -> str:
     return hashlib.sha256(settings.encode() + b"\0" + data).hexdigest()
 
 
-def ingest(path: Path, source: Source, directory: Path = ARCHIVE, *, reviewed: str | None = None):
+def ingest(
+    path: Path,
+    source: Source,
+    directory: Path = ARCHIVE,
+    *,
+    reviewed: str | None = None,
+    store_original: bool = False,
+):
     data = read_source(path)
     suffix = path.suffix.lower()
     if suffix not in PARSER:
@@ -148,6 +156,12 @@ def ingest(path: Path, source: Source, directory: Path = ARCHIVE, *, reviewed: s
         try:
             if any(stored.get(k) != v for k, v in meta.items() if k != "retrieved_at"):
                 raise ValueError("Source metadata changed. Use a distinct source key or edition.")
+            if store_original:
+                local_storage().put(f"{SOURCES}/{digest}", data)
+                db.execute(
+                    "UPDATE constructiq.source_documents SET storage_bucket=%s WHERE id=%s",
+                    (SOURCES, doc),
+                )
             existing = db.execute(
                 """
                 SELECT id FROM constructiq.ingestion_runs
@@ -201,7 +215,14 @@ def main():
     mode.add_argument("--validate", action="store_true", help="Dry run without database writes")
     mode.add_argument("--review", action="store_true", help="Preview rows in an offline report")
     mode.add_argument("--reviewed", help="Require this review key before writing to the database")
+    parser.add_argument(
+        "--store-original",
+        action="store_true",
+        help="Also retain the permitted source in private local Supabase Storage",
+    )
     args = parser.parse_args()
+    if args.store_original and (args.review or args.validate):
+        parser.error("--store-original requires an import.")
     source = Source.model_validate_json(args.manifest.read_bytes())
     if args.validate or args.review:
         data = read_source(args.file)
@@ -224,7 +245,7 @@ def main():
             summary.update(review_key=key, report=str(report))
         print(json.dumps({**summary, "rejections": rejected}, indent=2))
         return 0 if accepted and not rejected else 1
-    report = ingest(args.file, source, reviewed=args.reviewed)
+    report = ingest(args.file, source, reviewed=args.reviewed, store_original=args.store_original)
     print(json.dumps(report, indent=2))
     return int(report["status"] == "failed")
 

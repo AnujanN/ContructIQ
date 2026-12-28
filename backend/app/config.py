@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     local_workbench_enabled: bool = True
     auth_issuer: str = ""
     project_database_url: str = ""
+    local_storage_service: str = ""
     cors_origins: list[str] = ["http://127.0.0.1:5173", "http://localhost:5173"]
 
 

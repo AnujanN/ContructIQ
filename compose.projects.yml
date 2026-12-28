@@ -15,6 +15,33 @@ services:
       interval: 2s
       timeout: 4s
       retries: 40
+  storage:
+    image: supabase/storage-api:v1.112.8
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:54324:5000"
+    volumes:
+      - project_objects:/var/lib/storage
+    environment:
+      DATABASE_URL: postgres://supabase_storage_admin:postgres@db:5432/postgres
+      AUTH_JWT_SECRET: ${LOCAL_STORAGE_SECRET}
+      ANON_KEY: ${LOCAL_STORAGE_ANON}
+      SERVICE_KEY: ${LOCAL_STORAGE_SERVICE}
+      STORAGE_PUBLIC_URL: http://127.0.0.1:54324
+      FILE_SIZE_LIMIT: 33554432
+      STORAGE_BACKEND: file
+      FILE_STORAGE_BACKEND_PATH: /var/lib/storage
+      GLOBAL_S3_BUCKET: constructiq
+      TENANT_ID: local
+      REGION: local
+      ENABLE_IMAGE_TRANSFORMATION: "false"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://storage:5000/status"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
   auth:
     image: public.ecr.aws/supabase/gotrue:v2.186.0
     depends_on:
@@ -38,3 +65,4 @@ services:
       GOTRUE_MAILER_AUTOCONFIRM: "true"
 volumes:
   project_data:
+  project_objects:

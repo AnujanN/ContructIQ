@@ -17,6 +17,7 @@ from app.auth import CurrentUser
 from app.boq.parser import MAX_BYTES, BoqError, make_preview, parse_mapping, read_table
 from app.boq.schemas import Preview
 from app.projects import Database, membership, open_project
+from app.storage import StorageError, local_storage
 
 router = APIRouter(prefix="/api/v1", tags=["BOQ revisions"])
 BATCH_SIZE = 100
@@ -35,6 +36,7 @@ class Revision(BaseModel):
     calculated_subtotal: Decimal
     complete_pricing: bool
     data_kind: DataKind
+    original_available: bool = False
 
 
 class SavedPreview(Preview):
@@ -94,6 +96,22 @@ def import_key(preview: Preview, header_row: int, data_kind: DataKind) -> str:
     return hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest()
 
 
+def retain_original(db: Connection, project: UUID, digest: str, data: bytes):
+    key = db.scalar(
+        text("""
+        INSERT INTO constructiq.project_originals(project_id, sha256)
+        VALUES (:project, :digest) ON CONFLICT DO NOTHING
+        RETURNING bucket || '/' || object_key
+    """),
+        {"project": project, "digest": digest},
+    )
+    if key:
+        try:
+            local_storage().put(key, data)
+        except StorageError as exc:
+            raise HTTPException(503, "Could not save the original. Check local storage.") from exc
+
+
 @router.post("/projects/{project_id}/boq-uploads", status_code=201)
 def save_revision(
     project_id: UUID,
@@ -141,8 +159,9 @@ def save_revision(
         .one_or_none()
     )
     if existing:
+        retain_original(db, project_id, preview.sha256, data)
         response.status_code = 200
-        return Revision.model_validate(existing)
+        return Revision(**existing, original_available=True)
 
     summary = preview.model_dump(
         mode="json",
@@ -175,8 +194,9 @@ def save_revision(
             .mappings()
             .one()
         )
-        revision = Revision.model_validate(row)
+        revision = Revision(**row, original_available=True)
         insert_lines(db, revision.id, preview)
+        retain_original(db, project_id, preview.sha256, data)
     except (IntegrityError, DataError) as exc:
         # Propagate out of the request transaction so all earlier batches roll back.
         raise HTTPException(409, "Could not store the full BOQ. No revision was saved.") from exc
@@ -188,12 +208,42 @@ def history(project_id: UUID, db: Database) -> list[Revision]:
     open_project(project_id, db)
     rows = db.execute(
         text(f"""
-        SELECT {REVISION_FIELDS} FROM constructiq.boq_uploads
+        SELECT {REVISION_FIELDS}, EXISTS (
+            SELECT 1 FROM constructiq.project_originals o
+            WHERE o.project_id = u.project_id AND o.sha256 = u.source_sha256
+        ) AS original_available FROM constructiq.boq_uploads u
         WHERE project_id = :project AND revision IS NOT NULL ORDER BY revision DESC
     """),
         {"project": project_id},
     ).mappings()
     return [Revision.model_validate(row) for row in rows]
+
+
+@router.get("/boq-uploads/{upload_id}/original")
+def download_original(upload_id: UUID, db: Database) -> Response:
+    # Both sides are filtered by project membership before the service key is used.
+    row = (
+        db.execute(
+            text("""
+        SELECT o.bucket, o.object_key, o.sha256 FROM constructiq.boq_uploads u
+        JOIN constructiq.project_originals o
+          ON o.project_id = u.project_id AND o.sha256 = u.source_sha256
+        WHERE u.id = :id AND u.revision IS NOT NULL
+    """),
+            {"id": upload_id},
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if not row:
+        raise HTTPException(404, "Original file not found.")
+    try:
+        data = local_storage().download(f"{row['bucket']}/{row['object_key']}", row["sha256"])
+    except StorageError as exc:
+        raise HTTPException(503, "Could not retrieve and verify the original.") from exc
+    return Response(
+        data, media_type="application/octet-stream", headers={"Content-Disposition": "attachment"}
+    )
 
 
 @router.get("/boq-uploads/{upload_id}/preview")

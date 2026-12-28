@@ -42,8 +42,8 @@ server and must be rebuilt after source changes; `npm run dev` offers host-file 
 
 ### Save and reopen projects
 
-With Docker Desktop running, use the native app and the isolated Supabase PostgreSQL
-and Auth services. Keep the Supabase CLI stack stopped because it uses the same ports.
+With Docker Desktop running, use the native app and the isolated Supabase PostgreSQL,
+Auth and Storage services. Keep the Supabase CLI stack stopped because it uses the same ports.
 
 ```powershell
 npm run projects:start
@@ -62,15 +62,32 @@ and project, reload, and choose **Projects** to reopen it.
 3. Fix any errors in the source and validate again. Warnings can be saved. Missing rates
    leave the affected lines out of the calculated subtotal.
 4. Select **Choose project to save**, open the target project and choose
-   **Save BOQ to this project**. All parsed columns, including unmapped values, are
-   visible to members of that organization. Viewers have read-only access.
+   **Save BOQ to this project**. All organization members, including viewers, can
+   download the whole file. Remove confidential sheets and hidden columns before saving.
 5. Reopen the project and select a revision in **BOQ history** to review or export it.
+   Choose **Download original** for the exact CSV or XLSX. For revisions saved before
+   file storage was enabled, an editor can attach the original by saving the identical
+   file with the same settings again.
 
 The API revalidates the source before writing. The upload record and batches of up to
 100 lines share one transaction. If a batch fails, the complete revision rolls back.
 Retries with identical project, file content, sheet, header row, mapping, data kind
 and parser and formula versions reuse the existing revision. Changes create a new
 revision and preserve the previous results.
+
+### Private originals
+
+Run `npm run projects:start` after upgrading and restart the API. Supabase Storage
+listens locally on 127.0.0.1 port 54324 and keeps files in the `project_objects`
+Docker volume. Preserve this volume, the project database and the local environment
+files. The local service credential stays out of frontend configuration.
+
+The API checks project membership for every download, retrieves the original with
+a 60-second signed link kept on the server, verifies SHA-256 and returns an attachment.
+Files with identical bytes share one object per project. A storage failure during a new
+upload rolls back the database changes. The object store and PostgreSQL commit separately.
+An interrupted database commit can leave an unreferenced private object. A retry checks
+its contents before reusing it.
 
 ### Reference rates
 
@@ -95,6 +112,10 @@ with status 1.
 To guard against changes after review, replace `KEY` with the printed review key.
 The optional check covers file contents, manifest settings and parser version.
 Import saves accepted rows and records rejections separately.
+When private retention is permitted, add `--store-original` to the import command
+to copy the source into the separate operator-only `constructiq-source-documents`
+bucket. This also works on a repeated import. The existing local raw archive remains
+in use. Validation and preview commands never upload files.
 
 ```sh
 npm run references:import -- examples/reference-demo.csv examples/reference-demo.json --reviewed KEY
@@ -202,9 +223,9 @@ not configure the restricted project login or the API issuer.
 
 ## Deliberate boundaries
 
-Unsaved previews disappear on refresh. A saved revision retains parsed data, source
-row numbers, file fingerprint, validation warnings and calculated values. Original file
-bytes are discarded after processing. Framework-managed temporary multipart
+Unsaved previews disappear on refresh. A newly saved revision retains the original
+file, parsed data, source row numbers, file fingerprint, validation warnings and
+calculated values. Framework-managed temporary multipart
 files are closed afterward. Do not expose the local API publicly. Its routes are disabled
 when `APP_ENV=demo` or `production` or `LOCAL_WORKBENCH_ENABLED=false`.
 
@@ -215,8 +236,8 @@ yourself if that is the intended input. Money uses LKR; tax and delivery are not
 Amounts are rounded per line to two places using ROUND_HALF_UP. Rows with errors or
 missing rates are excluded from calculated totals; warnings remain visible.
 
-Verification of the official schedules, authenticated
-private storage, semantic matching, saved reviews, quotation comparison and LangGraph analysis remain pending.
+Verification of the official schedules and Google sign-in, semantic matching,
+saved reviews, quotation comparison and LangGraph analysis remain pending.
 The UI explicitly distinguishes these from implemented features. Cloud deployment is deferred.
 
 ## Checks

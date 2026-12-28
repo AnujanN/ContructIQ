@@ -16,6 +16,8 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from dotenv import dotenv_values
 from psycopg import sql
 
+from app.storage import Storage
+
 ROOT = Path(__file__).resolve().parents[1]
 ENV = ROOT / ".env.projects"
 AUTH = "http://127.0.0.1:54321"
@@ -30,6 +32,19 @@ def initialize():
             file.write(f"LOCAL_AUTH_SECRET={secrets.token_hex(32)}\n")
             file.write(f"LOCAL_AUTH_KEYS='{json.dumps([jwk])}'\n")
             file.write(f"LOCAL_PROJECT_PASSWORD={secrets.token_hex(24)}\n")
+    config = dotenv_values(ENV)
+    if not config.get("LOCAL_STORAGE_SECRET"):
+        secret = secrets.token_hex(32)
+        with ENV.open("a") as file:
+            file.write(f"\nLOCAL_STORAGE_SECRET={secret}\n")
+            for name, role in [("ANON", "anon"), ("SERVICE", "service_role")]:
+                claims = {
+                    "role": role,
+                    "iss": "constructiq-local",
+                    "exp": int(time.time()) + 315360000,
+                }
+                token = jwt.encode(claims, secret, algorithm="HS256")
+                file.write(f"LOCAL_STORAGE_{name}={token}\n")
 
 
 def compose(*args):
@@ -53,7 +68,8 @@ def start():
         "-d",
         "postgres",
         "-c",
-        "ALTER ROLE supabase_auth_admin PASSWORD 'postgres'",
+        "ALTER ROLE supabase_auth_admin PASSWORD 'postgres'; "
+        "ALTER ROLE supabase_storage_admin PASSWORD 'postgres'",
     )
     compose("up", "-d", "auth")
     for _ in range(45):
@@ -67,7 +83,11 @@ def start():
     else:
         raise SystemExit("Auth keys unavailable. Check docker compose logs for auth.")
     command.upgrade(Config(str(ROOT / "backend/alembic.ini")), "head")
-    password = dotenv_values(ENV)["LOCAL_PROJECT_PASSWORD"]
+    compose("up", "-d", "--wait", "storage")
+    config = dotenv_values(ENV)
+    service_key = config["LOCAL_STORAGE_SERVICE"]
+    Storage(service_key).initialize()
+    password = config["LOCAL_PROJECT_PASSWORD"]
     if not password or not password.isalnum():
         raise SystemExit("Check LOCAL_PROJECT_PASSWORD in .env.projects")
     with psycopg.connect(
@@ -76,6 +96,7 @@ def start():
         db.execute(sql.SQL("ALTER ROLE constructiq_api PASSWORD {}").format(sql.Literal(password)))
     Path(__file__).with_name(".env.projects").write_text(
         f"AUTH_ISSUER={AUTH}\n"
+        f"LOCAL_STORAGE_SERVICE={service_key}\n"
         f"PROJECT_DATABASE_URL=postgresql+psycopg://constructiq_api:{password}@127.0.0.1:54322/postgres\n"
     )
     frontend = ROOT / "frontend/.env.development.local"

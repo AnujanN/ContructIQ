@@ -1,7 +1,8 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from './App';
+import Revisions from './Revisions';
 
 vi.mock('./supabase', () => ({
   localEmail: true,
@@ -16,6 +17,61 @@ vi.mock('./supabase', () => ({
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+test('a viewer can retry a failed download and save the verified original', async () => {
+  const revision = {
+    id: 'boq',
+    filename: 'bids.xlsx',
+    revision: 1,
+    original_available: true,
+    created_at: '2026-01-01',
+    calculated_subtotal: '24',
+  };
+  let corrupt = true;
+  const mock = vi.fn(async (url: string, options: RequestInit) => {
+    if (url === '/api/v1/boq-uploads/boq/original') {
+      expect(options.headers).toEqual({ Authorization: 'Bearer session' });
+      return { ok: !corrupt, blob: async () => new Blob(['workbook']) };
+    }
+    return {
+      ok: true,
+      json: async () => [
+        revision,
+        { ...revision, id: 'old', revision: 2, original_available: false },
+      ],
+    };
+  });
+  vi.stubGlobal('fetch', mock);
+  vi.stubGlobal(
+    'URL',
+    class extends URL {
+      static createObjectURL = () => 'blob:example';
+      static revokeObjectURL = vi.fn();
+    },
+  );
+  const save = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Revisions
+        project={{ id: 'job', name: 'Pier' }}
+        userId="viewer"
+        token="session"
+        canSave={false}
+        workbench={{ draft: null, open: vi.fn(), goToWorkbench: vi.fn() }}
+      />
+    </QueryClientProvider>,
+  );
+  const download = await screen.findByRole('button', { name: /Download original/ });
+  expect(screen.getByText(/Original unavailable/)).toBeInTheDocument();
+  await userEvent.click(download);
+  await screen.findByText(/Could not retrieve and verify/);
+  expect(save).not.toHaveBeenCalled();
+  corrupt = false;
+  await userEvent.click(download);
+  await waitFor(() => expect(save).toHaveBeenCalledOnce());
+  expect(save.mock.instances[0]).toHaveProperty('download', 'bids.xlsx');
 });
 
 function mount() {

@@ -3,7 +3,9 @@
 import json
 import os
 import secrets
+import time
 from decimal import Decimal
+from hashlib import sha256
 from io import BytesIO
 from uuid import uuid4
 
@@ -19,6 +21,7 @@ from app.boq import revisions
 from app.config import get_settings
 from app.main import app
 from app.projects import project_engine
+from app.storage import STORAGE_URL, UPLOADS, StorageError, local_storage
 
 pytestmark = pytest.mark.skipif(
     os.getenv("TEST_LOCAL_PROJECTS") != "1", reason="requires npm run projects:start"
@@ -76,12 +79,38 @@ def test_create_reopen_and_isolate(monkeypatch):
             assert client.post(path, headers=outsider, json=payload).status_code == 404
             uploads = detail + "/boq-uploads"
             preview_path = exercise_revisions(client, uploads, owner, outsider, monkeypatch)
+            original = preview_path.removesuffix("preview") + "original"
+            assert client.get(original, headers=outsider).status_code == 404
+            assert client.get(original).status_code == 401
+            # Simulate pre-storage revisions and a retry after an interrupted commit.
+            legacy = save_csv(client, uploads, owner, "7")
+            legacy_url = f"/api/v1/boq-uploads/{legacy.json()['id']}/original"
+            admin.execute(
+                "DELETE FROM constructiq.project_originals WHERE project_id=%s AND sha256=%s",
+                (project.json()["id"], sha256(csv_bytes("7", 1)).hexdigest()),
+            )
+            assert not client.get(uploads, headers=owner).json()[0]["original_available"]
+            assert client.get(legacy_url, headers=owner).status_code == 404
+            restored = save_csv(client, uploads, owner, "7")
+            assert restored.status_code == 200 and restored.json() == legacy.json()
+            assert client.get(legacy_url, headers=owner).content == csv_bytes("7", 1)
             admin.execute(
                 "INSERT INTO constructiq.organization_members VALUES (%s,%s,'viewer')",
                 (org_id, users[1]),
             )
             assert client.get(detail, headers=outsider).json() == project.json()
             assert client.get(preview_path, headers=outsider).status_code == 200
+            result = client.get(original, headers=outsider)
+            assert result.status_code == 200
+            assert result.headers["Cache-Control"] == "no-store"
+            assert result.headers["Content-Disposition"] == "attachment"
+            assert result.content == csv_bytes("2.100000", 500)
+            key = f"{UPLOADS}/{project.json()['id']}/{sha256(result.content).hexdigest()}"
+            public = httpx.get(STORAGE_URL + "/object/public/" + key, trust_env=False)
+            assert not public.is_success
+            short = local_storage().signed_url(key, 1)
+            time.sleep(2)
+            assert not httpx.get(short, trust_env=False).is_success
             assert save_csv(client, uploads, outsider, "2").status_code == 403
             assert client.post(path, headers=outsider, json=payload).status_code == 403
             with engine.begin() as db:
@@ -99,8 +128,34 @@ def test_create_reopen_and_isolate(monkeypatch):
                         {"org": org_id},
                     )
                 assert error.value.orig.sqlstate == "42501"
+            admin.execute(
+                "UPDATE constructiq.organization_members SET role='qs_editor' "
+                "WHERE organization_id=%s AND user_id=%s",
+                (org_id, users[1]),
+            )
+            assert save_csv(client, uploads, outsider, "9").status_code == 201
+            assert client.get(original, headers=outsider).status_code == 200
+            admin.execute(
+                "DELETE FROM constructiq.organization_members "
+                "WHERE organization_id=%s AND user_id=%s",
+                (org_id, users[1]),
+            )
+            assert client.get(original, headers=outsider).status_code == 404
         finally:
             if org_id:
+                keys = admin.execute(
+                    """
+                    DELETE FROM constructiq.project_originals WHERE project_id IN (
+                        SELECT id FROM constructiq.projects WHERE organization_id=%s)
+                    RETURNING object_key
+                """,
+                    (org_id,),
+                ).fetchall()
+                if keys:
+                    deleted = local_storage()._request(
+                        "DELETE", "/object/" + UPLOADS, json={"prefixes": [k[0] for k in keys]}
+                    )
+                    deleted.raise_for_status()
                 admin.execute(
                     """
                     DELETE FROM constructiq.boq_lines WHERE upload_id IN (
@@ -129,16 +184,20 @@ def test_create_reopen_and_isolate(monkeypatch):
                 admin.execute("DELETE FROM auth.users WHERE id=%s", (uid,))
 
 
-def save_csv(client, path, headers, quantity, count=1):
-    mapping = {"description": "Item", "quantity": "Qty", "unit": "Unit", "rate": "Rate"}
+def csv_bytes(quantity, count):
     rows = ["Item,Qty,Unit,Rate,Note"] + [
         f"Concrete {i},{quantity},m3,10.25,  original  " for i in range(1, count + 1)
     ]
     rows[-1] = rows[-1].replace(",10.25,", ",,")
+    return "\n".join(rows).encode()
+
+
+def save_csv(client, path, headers, quantity, count=1):
+    mapping = {"description": "Item", "quantity": "Qty", "unit": "Unit", "rate": "Rate"}
     return client.post(
         path,
         headers=headers,
-        files={"file": ("test.csv", "\n".join(rows))},
+        files={"file": ("test.csv", csv_bytes(quantity, count))},
         data={"sheet": "CSV", "mapping": json.dumps(mapping)},
     )
 
@@ -147,6 +206,7 @@ def exercise_revisions(client, path, owner, outsider, monkeypatch):
     first = save_csv(client, path, owner, "2.100000", 500)
     assert first.status_code == 201, first.text
     assert first.json()["revision"] == 1
+    assert first.json()["original_available"]
     assert first.json()["total_rows"] == 500
     assert first.json()["review_rows"] == 1
     retry = save_csv(client, path, owner, "2.100000", 500)
@@ -178,6 +238,13 @@ def exercise_revisions(client, path, owner, outsider, monkeypatch):
         patch.setattr(revisions, "insert_lines", force_check_violation)
         failed = save_csv(client, path, owner, "3", 500)
         assert failed.status_code == 409, failed.text
+    with monkeypatch.context() as patch:
+
+        def unavailable():
+            raise StorageError()
+
+        patch.setattr(revisions, "local_storage", unavailable)
+        assert save_csv(client, path, owner, "3", 500).status_code == 503
     assert client.get(path, headers=owner).json() == [first.json()]
     second = save_csv(client, path, owner, "3", 500)
     assert second.status_code == 201
@@ -209,6 +276,9 @@ def exercise_excel_mapping(client, path, owner):
         assert response.json()["revision"] == revision
         url = "/api/v1/boq-uploads/" + response.json()["id"] + "/preview"
         result = client.get(url, headers=owner).json()
+        file = client.get(url.removesuffix("preview") + "original", headers=owner)
+        assert file.status_code == 200
+        assert file.content == data.getvalue()
         assert result["header_row"] == 2
         assert result["mapping"]["rate"] == bid
         assert result["calculated_subtotal"] == subtotal
