@@ -1,0 +1,23 @@
+id,description,unit,rate_type,expected,reason
+H01,White cement in 50kg bags,bags,material_reference_rate,X01,White cement and pack size specified
+H02,Adhesive for tiles 50 kg,bag,material_reference_rate,X02,Tile adhesive with matching pack weight
+H03,Plaster of Paris 50kg,bag,material_reference_rate,X03,Product and weight specified
+H04,Unwashed sand,m³,material_reference_rate,X05,Must discriminate washed from unwashed
+H05,Gravel from river,cubic metre,material_reference_rate,X06,Equivalent wording and unit
+H06,Crushed rock aggregate,m3,material_reference_rate,X04,Crushed stone is the intended candidate for review
+H07,Binding wire steel,kilogram,material_reference_rate,X07,Binding wire with steel specified
+H08,SS sheet,kg,material_reference_rate,X08,SS denotes stainless steel in this fixture
+H09,Cu conductor wire,kg,material_reference_rate,X09,Cu denotes copper
+H10,Roof tiles made of clay,no.,material_reference_rate,X11,Roof tile is distinct from clay brick
+H11,Concrete paver,each,material_reference_rate,X12,Paver denotes paving block
+H12,Brick made of concrete,nr,material_reference_rate,X10,Concrete brick is distinct from clay
+H13,White cement 25kg,bag,material_reference_rate,NONE,No matching bag size
+H14,Washed sand,t,material_reference_rate,NONE,No weight quotation for sand
+H15,Fix clay roof tile,each,schedule_work_item_rate,NONE,Installed work requires a composite reference
+H16,Aluminium wire,kg,material_reference_rate,NONE,Other wire materials are incompatible
+H17,Steel plate 20mm,kg,material_reference_rate,NONE,No steel plate with this thickness in the inventory
+H18,Black granite floor tile,each,material_reference_rate,NONE,Roof tile is a different product
+H19,Wire,kg,material_reference_rate,AMBIGUOUS,Material and intended use are missing
+H20,Building brick,each,material_reference_rate,AMBIGUOUS,Clay or concrete unspecified
+H21,Sand,m3,material_reference_rate,AMBIGUOUS,Processing basis missing
+H22,Cement sack,bag,material_reference_rate,AMBIGUOUS,Pack size and cement type missing

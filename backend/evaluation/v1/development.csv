@@ -1,0 +1,11 @@
+id,description,unit,rate_type,expected,reason
+D01,Reinforcement steel bars 12mm,kg,material_reference_rate,M03,Steel diameter and billing unit agree for review
+D02,Reinforcement steel bars 16mm,kg,material_reference_rate,NONE,Available steel has the wrong diameter
+D03,Reinforcement steel bars,kg,material_reference_rate,AMBIGUOUS,Diameter unspecified
+D04,Steel 12 mm,m,material_reference_rate,NONE,Length cannot be compared with mass
+D05,50kg cement,bag,material_reference_rate,M01,Word order and spacing differ
+D06,Cement 25 kg,bag,material_reference_rate,NONE,Pack weight differs
+D07,Sand washed,cum,material_reference_rate,M02,Equivalent volume unit and word order
+D08,Clay bricks,nos,material_reference_rate,M04,Plural and unit alias
+D09,Supply and lay clay brick,each,schedule_work_item_rate,NONE,Installed work cannot use a material rate
+D10,Rebar 12 mm,kg,material_reference_rate,M03,Steel reinforcement abbreviated in a material request

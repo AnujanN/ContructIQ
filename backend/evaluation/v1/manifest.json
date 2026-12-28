@@ -1,0 +1,11 @@
+{
+  "version": "v1",
+  "labels": "Synthetic retrieval cases authored by Codex before scoring. No independent quantity-surveying review. A positive label identifies a candidate for review, not a purchase recommendation.",
+  "sha256": {
+    "reference-demo.csv": "563a22a1c8fcb8ee003c976bfa9e2c5948419673e46803273bca888672dc158b",
+    "reference-demo.json": "2e019c77ace14d34a879936519490c6ac64ad154f04c026a8e7631dd7a39afd1",
+    "additional_materials.csv": "6353b359309b98852748faf3dac5bc260fda8c73f5c4e050b0e60d96698559a7",
+    "development.csv": "638b9bfa24d91d5d51d692737c944692858fca8a89c198d8a1cb2497ebd91d87",
+    "held_out.csv": "fda8b4ec43a9ca414a30f60e0869239ff94679916d98cffaf0aa1cff7cf79182"
+  }
+}

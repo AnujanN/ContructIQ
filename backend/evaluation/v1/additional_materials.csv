@@ -1,0 +1,13 @@
+code,description,unit,amount,page
+X01,Demo white cement 50 kg,bag,1100,1
+X02,Demo tile adhesive 50 kg,bag,1200,1
+X03,Demo plaster of Paris 50 kg,bag,1300,1
+X04,Demo crushed stone,m3,1500,1
+X05,Demo unwashed sand,m3,1600,1
+X06,Demo river gravel,m3,1700,1
+X07,Demo steel binding wire,kg,220,1
+X08,Demo stainless steel sheet,kg,240,1
+X09,Demo copper wire,kg,260,1
+X10,Demo concrete brick,each,40,1
+X11,Demo clay roof tile,each,50,1
+X12,Demo concrete paving block,each,60,1

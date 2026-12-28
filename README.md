@@ -92,6 +92,19 @@ on a 0–1 scale. Missing specifications, synonyms and complex dimensions can st
 lead to incorrect results. Confirm grade, scope, location and validity independently.
 This exploratory search saves no decisions and changes no BOQ amounts.
 
+### Evaluate matching
+
+Run `npm run evaluate:matching` from the repository root. The offline evaluator uses
+the versioned synthetic cases in `backend/evaluation/v1/` and checks input hashes
+before ranking. Results are written to `artifacts/evaluation/v1/report.md` and
+`report.json`. No database, account, or model download is needed.
+
+The development split uses four demo materials. The held-out split adds twelve
+alternatives to test ranking within a unit. Each positive query has one intended
+candidate. No-match and ambiguous cases are reported separately. These fixtures
+measure retrieval behavior on synthetic inputs only. Keep the held-out split out
+of tuning and use fresh labels to evaluate fixes motivated by its failures.
+
 ### Local project services
 
 The startup command generates ignored local settings, starts loopback-only services,
