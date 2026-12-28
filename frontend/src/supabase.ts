@@ -9,7 +9,7 @@ const supabase =
     ? createClient(url, key, {
         auth: {
           flowType: 'pkce',
-          detectSessionInUrl: true,
+          detectSessionInUrl: false,
           persistSession: true,
           autoRefreshToken: true,
         },
@@ -32,3 +32,13 @@ export const auth =
         detectSessionInUrl: false,
       })
     : null);
+
+export async function googleAvailable() {
+  if (!localEmail) return Boolean(supabase);
+  const response = await fetch(localUrl + '/settings', {
+    cache: 'no-store',
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!response.ok) throw new Error('Cannot check local sign-in methods.');
+  return (await response.json()).external?.google === true;
+}

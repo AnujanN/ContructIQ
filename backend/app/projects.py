@@ -46,9 +46,15 @@ def transaction(user: CurrentUser) -> Iterator[Connection]:
     try:
         with project_engine().begin() as db:
             # LOCAL scope clears the identity before this connection returns to the pool.
-            db.execute(
-                text("SELECT set_config('constructiq.user_id', :uid, true)"), {"uid": str(user.id)}
+            identity = db.scalar(
+                text("""
+                    SELECT set_config('constructiq.user_id', CAST(:uid AS text), true)
+                    WHERE constructiq.session_active(CAST(:uid AS uuid), :sid)
+                """),
+                {"uid": user.id, "sid": user.session_id},
             )
+            if not identity:
+                raise HTTPException(401, "Session ended. Sign in again.")
             yield db
     except OperationalError as exc:
         raise HTTPException(503, "Project storage unavailable.") from exc
@@ -76,7 +82,7 @@ def membership(db: Connection, organization_id: UUID) -> Organization:
 
 
 @router.get("/users/me")
-def current_user(user: CurrentUser) -> User:
+def current_user(user: CurrentUser, db: Database) -> User:
     return user
 
 

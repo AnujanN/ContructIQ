@@ -1,8 +1,14 @@
 # Google sign-in setup status
 
-Local email sign-in works with the isolated project services. Google OAuth requires
-separate provider credentials and has yet to be verified. For local email sign-in,
-follow the project startup steps in the README. The following steps use the CLI stack.
+For the standard local project services, follow [Optional Google sign-in](../README.md#optional-google-sign-in).
+This keeps the current projects, Auth and Storage together. The local provider
+callback is `http://127.0.0.1:54321/callback`. Live Google consent and sign-in still
+require credentials and verification.
+
+## Alternative Supabase CLI stack
+
+Only follow these steps for a separate CLI instance. Its database and callback
+path differ from those of the default project stack.
 
 1. Stop the isolated services with `npm run projects:stop`. Start Supabase locally using the
    pinned project CLI. Follow its generated configuration and current local-development docs.

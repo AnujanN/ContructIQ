@@ -1,6 +1,7 @@
 """Start the isolated loopback Supabase services for native development."""
 
 import json
+import os
 import secrets
 import subprocess
 import time
@@ -47,10 +48,30 @@ def initialize():
                 file.write(f"LOCAL_STORAGE_{name}={token}\n")
 
 
+def google_enabled(config):
+    client = (config.get("LOCAL_GOOGLE_CLIENT_ID") or "").strip()
+    secret = (config.get("LOCAL_GOOGLE_CLIENT_SECRET") or "").strip()
+    if not client and not secret:
+        return False
+    if not client.endswith(".apps.googleusercontent.com") or not secret:
+        raise SystemExit(
+            "Check LOCAL_GOOGLE_CLIENT_ID and LOCAL_GOOGLE_CLIENT_SECRET in .env.projects."
+        )
+    return True
+
+
 def compose(*args):
+    config = dotenv_values(ENV)
+    enabled = google_enabled(config)
     subprocess.run(
         ["docker", "compose", "--env-file", str(ENV), "-f", "compose.projects.yml", *args],
         cwd=ROOT,
+        env={
+            **os.environ,
+            "LOCAL_GOOGLE_ENABLED": str(enabled).lower(),
+            "LOCAL_GOOGLE_CLIENT_ID": config.get("LOCAL_GOOGLE_CLIENT_ID") or "",
+            "LOCAL_GOOGLE_CLIENT_SECRET": config.get("LOCAL_GOOGLE_CLIENT_SECRET") or "",
+        },
         check=True,
     )
 
@@ -85,6 +106,11 @@ def start():
     command.upgrade(Config(str(ROOT / "backend/alembic.ini")), "head")
     compose("up", "-d", "--wait", "storage")
     config = dotenv_values(ENV)
+    with httpx.Client(trust_env=False, timeout=5) as client:
+        providers = client.get(f"{AUTH}/settings").raise_for_status().json()["external"]
+        if not providers["email"] or providers.get("google", False) != google_enabled(config):
+            raise SystemExit("Unexpected sign-in providers. Check local Auth settings.")
+    print("Local email enabled. Google " + ("enabled." if providers.get("google") else "disabled."))
     service_key = config["LOCAL_STORAGE_SERVICE"]
     Storage(service_key).initialize()
     password = config["LOCAL_PROJECT_PASSWORD"]

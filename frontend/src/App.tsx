@@ -23,7 +23,8 @@ import {
 } from 'lucide-react';
 import { money, request } from './api';
 import type { Session } from '@supabase/auth-js';
-import { auth, localEmail } from './supabase';
+import { auth, googleAvailable, localEmail } from './supabase';
+import { callbackPath, finishGoogleSignIn } from './google';
 import Projects from './Projects';
 import References from './References';
 import LocalLogin from './LocalLogin';
@@ -40,7 +41,11 @@ const fields: { key: keyof Mapping; label: string; required: boolean }[] = [
 const blankMapping: Mapping = { description: '', quantity: '', unit: '', rate: null, amount: null };
 
 export default function App() {
-  const [page, setPage] = useState<Page>('workbench');
+  const [page, setPage] = useState<Page>(() =>
+    window.location.pathname === callbackPath ? 'setup' : 'workbench',
+  );
+  const [finishing, setFinishing] = useState(() => window.location.pathname === callbackPath);
+  const callback = useRef<Promise<string | null> | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [synthetic, setSynthetic] = useState(false);
   const [inspection, setInspection] = useState<Inspection | null>(null);
@@ -71,6 +76,29 @@ export default function App() {
     queryKey: ['local-status'],
     queryFn: () => request('/api/v1/local/status'),
   });
+  const google = useQuery({
+    queryKey: ['google-provider'],
+    enabled: Boolean(auth) && page === 'setup' && !session && !finishing,
+    queryFn: () => googleAvailable(),
+    retry: false,
+    staleTime: 0,
+  });
+
+  useEffect(() => {
+    if (!finishing) return;
+    // React Strict Mode can subscribe twice. A PKCE code can only be exchanged once.
+    callback.current ??= finishGoogleSignIn(auth);
+    let active = true;
+    callback.current.then((error) => {
+      if (!active) return;
+      setFinishing(false);
+      if (error) setMessage(error);
+      else setPage('projects');
+    });
+    return () => {
+      active = false;
+    };
+  }, [finishing]);
 
   useEffect(() => {
     if (!auth) return;
@@ -90,10 +118,6 @@ export default function App() {
       setSession(session);
       if (event === 'SIGNED_IN' && session) {
         setPage((current) => (current === 'setup' ? 'projects' : current));
-      }
-      if (session && window.location.pathname === '/auth/callback') {
-        window.history.replaceState({}, '', '/');
-        setPage('projects');
       }
     });
     return () => data.subscription.unsubscribe();
@@ -222,18 +246,26 @@ export default function App() {
     anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
-  const signIn = async () => {
-    if (!auth) return;
-    try {
+  const signIn = useMutation({
+    mutationFn: async () => {
+      if (!auth) throw new Error('Sign-in unavailable.');
+      setMessage('');
       const { error } = await auth.signInWithOAuth({
         provider: 'google',
-        options: { redirectTo: `${window.location.origin}/auth/callback` },
+        options: { redirectTo: window.location.origin + callbackPath },
       });
-      if (error) setMessage(error.message);
-    } catch {
-      setMessage('Sign-in could not start. Check your Supabase connection.');
-    }
-  };
+      if (error) throw error;
+    },
+    onError: () => setMessage('Google sign-in could not start. Check your connection and retry.'),
+  });
+  const signOut = useMutation({
+    mutationFn: async () => {
+      const result = await auth?.signOut({ scope: 'local' });
+      if (result?.error) throw result.error;
+      setMessage('');
+    },
+    onError: () => setMessage('Sign-out failed. Please retry.'),
+  });
 
   return (
     <div className="app-shell">
@@ -839,33 +871,55 @@ export default function App() {
               <div className="setup-grid">
                 <section className="card setup-card">
                   <ShieldCheck size={27} />
-                  <h2>{localEmail ? 'Local account' : 'Google sign-in'}</h2>
+                  <h2>Workspace account</h2>
                   <p>
                     {localEmail
-                      ? 'Accounts stay on this computer. Use a test email and a unique password of at least eight characters. No email is sent.'
+                      ? 'For local email sign-in, use a test address and a unique password of at least eight characters. No email is sent.'
                       : auth
-                        ? 'Supabase is configured in this frontend. Google provider settings must also be configured in Supabase.'
+                        ? 'Use Google to access your projects.'
                         : 'Run npm run projects:start and restart the development server to enable local sign-in.'}
                   </p>
-                  {session ? (
+                  {finishing ? (
+                    <p role="status">Completing Google sign-in…</p>
+                  ) : session ? (
                     <>
                       <p>Signed in as {email || session.user.id}</p>
                       <button
                         className="button secondary"
-                        onClick={async () => {
-                          const result = await auth?.signOut({ scope: 'local' });
-                          if (result?.error) setMessage('Sign-out failed. Please retry.');
-                        }}
+                        disabled={signOut.isPending}
+                        onClick={() => signOut.mutate()}
                       >
                         Sign out
                       </button>
                     </>
-                  ) : localEmail ? (
-                    <LocalLogin />
                   ) : (
-                    <button className="button primary" disabled={!auth} onClick={signIn}>
-                      Continue with Google
-                    </button>
+                    <>
+                      {localEmail && <LocalLogin />}
+                      {google.data && (
+                        <>
+                          <p className="fine-print">
+                            Google opens in this tab. Unsaved BOQ previews will be lost.
+                          </p>
+                          <button
+                            className="button primary"
+                            disabled={signIn.isPending}
+                            onClick={() => signIn.mutate()}
+                          >
+                            Continue with Google
+                          </button>
+                        </>
+                      )}
+                      {localEmail && google.data === false && (
+                        <p className="fine-print">
+                          Google sign-in is not configured on this computer.
+                        </p>
+                      )}
+                      {google.isError && (
+                        <button className="button secondary" onClick={() => google.refetch()}>
+                          Retry Google availability check
+                        </button>
+                      )}
+                    </>
                   )}
                   <p className="fine-print">
                     Open a project to save a validated BOQ or review earlier revisions.

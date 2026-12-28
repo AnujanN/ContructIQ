@@ -55,6 +55,7 @@ def test_create_reopen_and_isolate(monkeypatch):
                 headers = {"Authorization": "Bearer " + session["access_token"]}
                 if len(users) == 1:
                     owner = headers
+                    refresh = session["refresh_token"]
                 else:
                     outsider = headers
             me = client.get("/api/v1/users/me", headers=owner)
@@ -141,6 +142,7 @@ def test_create_reopen_and_isolate(monkeypatch):
                 (org_id, users[1]),
             )
             assert client.get(original, headers=outsider).status_code == 404
+            exercise_refresh_and_logout(client, issuer, refresh, detail, original, owner)
         finally:
             if org_id:
                 keys = admin.execute(
@@ -182,6 +184,22 @@ def test_create_reopen_and_isolate(monkeypatch):
                 admin.execute("DELETE FROM constructiq.organizations WHERE id=%s", (org_id,))
             for uid in users:
                 admin.execute("DELETE FROM auth.users WHERE id=%s", (uid,))
+
+
+def exercise_refresh_and_logout(client, issuer, refresh, project, original, initial):
+    with httpx.Client(base_url=issuer, trust_env=False, timeout=10) as service:
+        token = "/token?grant_type=refresh_token"
+        renewed = service.post(token, json={"refresh_token": refresh})
+        assert renewed.status_code == 200
+        headers = {"Authorization": "Bearer " + renewed.json()["access_token"]}
+        assert client.get(project, headers=headers).status_code == 200
+        assert client.get(original, headers=headers).status_code == 200
+        assert service.post("/logout?scope=local", headers=headers).status_code == 204
+        for auth in [initial, headers]:
+            for path in ["/api/v1/users/me", project, original]:
+                assert client.get(path, headers=auth).status_code == 401
+        retry = service.post(token, json={"refresh_token": renewed.json()["refresh_token"]})
+        assert retry.status_code in (400, 401)
 
 
 def csv_bytes(quantity, count):

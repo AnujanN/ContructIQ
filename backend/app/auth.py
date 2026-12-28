@@ -6,7 +6,7 @@ from uuid import UUID
 import jwt
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.config import get_settings
 
@@ -16,6 +16,7 @@ ALGORITHMS = ("ES256", "RS256")
 
 class User(BaseModel):
     id: UUID
+    session_id: UUID = Field(exclude=True)
     email: str | None = None
 
 
@@ -53,11 +54,11 @@ def get_current_user(
             issuer=issuer,
             # Docker Desktop's clock can lead the Windows host after a resume.
             leeway=60 if local else 0,
-            options={"require": ["exp", "iat", "sub", "iss", "aud", "role"]},
+            options={"require": ["exp", "iat", "sub", "iss", "aud", "role", "session_id"]},
         )
         if claims["role"] != "authenticated" or int(claims["exp"]) <= time.time():
             raise jwt.InvalidTokenError()
-        return User(id=claims["sub"], email=claims.get("email"))
+        return User(id=claims["sub"], session_id=claims["session_id"], email=claims.get("email"))
     except jwt.PyJWKClientConnectionError as exc:
         raise HTTPException(503, "Sign-in service unavailable.") from exc
     except (jwt.PyJWTError, ValueError, TypeError) as exc:
